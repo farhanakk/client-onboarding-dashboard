@@ -5,7 +5,7 @@ import { isUS } from './countries.js';
 export const TODAY = '2026-12-07'; // fixed, so the sample day counts never drift
 
 // Public address of the send step in n8n. Empty means every send is simulated.
-export const SEND_URL = '';
+export const SEND_URL = 'https://onboarding-demo.tailb2c48d.ts.net/webhook/onboarding-send';
 
 export const STAGES = ['Company details', 'Documents', 'Compliance review', 'Fix needed', 'Bank review', 'Going live', 'Live'];
 export const ALL_STAGES = [...STAGES, 'Rejected'];
