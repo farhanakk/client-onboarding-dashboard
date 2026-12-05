@@ -12,29 +12,31 @@
 :root { --ink: #fff; --soft: #ffffffb3; --line: #ffffff26; --gold: #c8a96a; --bg: #000; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Instrument Sans", Arial, sans-serif; }
-main { max-width: 900px; margin: auto; padding: 40px 24px 48px; }
+main { max-width: 920px; margin: auto; padding: 40px 24px 48px; }
 h1 { font: 500 38px/1.15 "Playfair Display", Georgia, serif; letter-spacing: -.03em; margin: 0 0 8px; }
-h2 { font-size: 15px; font-weight: 600; margin: 26px 0 8px; color: var(--gold); text-transform: uppercase; letter-spacing: .06em; }
+h2 { font-size: 15px; font-weight: 600; margin: 24px 0 8px; color: var(--gold); text-transform: uppercase; letter-spacing: .06em; }
 p, ol, ul { margin: 0 0 8px; } ol, ul { padding-left: 20px; } li { margin-bottom: 4px; }
 a { color: var(--gold); }
-.lead { color: var(--soft); font-size: 16px; max-width: 70ch; }
+.lead { color: var(--soft); font-size: 16px; max-width: 72ch; }
 .go { display: inline-block; margin: 14px 0 4px; padding: 10px 20px; border-radius: 44px; background: var(--gold); color: #000; text-decoration: none; font-weight: 500; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--soft); font-weight: 500; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
 .small { font-size: 13px; color: var(--soft); }
-footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
+.key { border: 1px solid var(--gold); padding: 10px 14px; margin: 14px 0 0; }
+footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); }
 @media (max-width: 720px) { .two { grid-template-columns: 1fr; } th:nth-child(3), td:nth-child(3) { display: none; } }
 @media print {
-  @page { size: A4; margin: 12mm 13mm; }
+  @page { size: A4; margin: 10mm 12mm; }
   :root { --ink: #111; --soft: #555; --line: #ddd; --gold: #7a5d1f; --bg: #fff; }
-  body { font-size: 10.6px; line-height: 1.38; }
+  body { font-size: 9.6px; line-height: 1.32; }
   main { padding: 0; max-width: none; }
-  h1 { font-size: 25px; margin-bottom: 4px; } h2 { font-size: 10.6px; margin: 11px 0 4px; }
-  .lead { font-size: 11.5px; } .go { display: none; } table { font-size: 10px; } th, td { padding: 3px 8px 3px 0; }
-  li { margin-bottom: 1px; } p, ol, ul { margin-bottom: 4px; } .small { font-size: 9.5px; } footer { margin-top: 10px; padding-top: 6px; }
-  .print-link { display: inline !important; }
+  h1 { font-size: 22px; margin-bottom: 3px; } h2 { font-size: 9.6px; margin: 9px 0 3px; }
+  .lead { font-size: 10.4px; } .go { display: none; } table { font-size: 9.2px; } th, td { padding: 2px 8px 2px 0; }
+  li { margin-bottom: 1px; } p, ol, ul { margin-bottom: 3px; } .small { font-size: 8.8px; } footer { margin-top: 8px; padding-top: 5px; }
+  .key { padding: 5px 8px; margin-top: 6px; }
+  .print-link { display: block !important; }
 }
 .print-link { display: none; }
 </style>
@@ -42,9 +44,10 @@ footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line);
 <body>
 <main>
 <h1>Client onboarding: how it works</h1>
-<p class="lead">One screen that shows every business client from company details to first payment: where they are, who we are waiting on, and the one thing to do next. The rules follow EngageX Pay’s public documentation. All clients are made up.</p>
+<p class="lead">One screen that shows every business client from company details to first payment: where they are, who we are waiting on, what was done last, and the one thing to do next. The rules follow EngageX Pay’s public documentation. All clients are made up.</p>
 <a class="go" href="./">Open the dashboard</a>
 <p class="print-link">Open it: farhanakk.github.io/client-onboarding-dashboard</p>
+<!--PASSCODE-->
 
 <h2>The stages</h2>
 <table>
@@ -64,18 +67,20 @@ footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line);
 <div>
 <h2>Every day</h2>
 <ol>
-<li>Open <b>Needs action</b>. The most urgent client is at the top.</li>
-<li>Press the button in <b>Next action</b>. It is always one step: send a reminder, ask the reviewer, ask the bank, or check a document.</li>
-<li>Read the email that opens, change it if you want, and send it. It is saved in the client’s history.</li>
+<li>Click <b>past their limit</b> (or <b>Needs action</b>) to see only the clients who need you. The most urgent is at the top.</li>
+<li>Each row shows the <b>last action</b> taken and the <b>next step</b>: a button when it’s due today, or the date it falls due.</li>
+<li>Press the button. An email opens, already written. Change it if you want, then send. It is saved in the client’s history.</li>
 <li>Red means past a limit, a wrong document, or an urgent step.</li>
 </ol>
 <h2>When something goes wrong</h2>
 <ul>
-<li><b>A document is wrong:</b> mark it Wrong and say why. The client moves to Fix needed and the email to them is ready.</li>
-<li><b>No reply:</b> reminder on day 7, final warning on day 12, then tell compliance. Restrict the account on day 15, start an offboarding review on day 30. High risk: days 3, 5, 8 and 30.</li>
+<li><b>A document is wrong:</b> mark it Wrong and say why. The email to the client is ready. During review the client moves to Fix needed.</li>
+<li><b>No reply:</b> reminder on day 7, final warning on day 12, then tell compliance. Restrict the account on day 15, offboarding review on day 30. High risk: days 3, 5, 8 and 30.</li>
 <li><b>The bank asks a live client for something:</b> the client stays approved and Live. Only payments through that bank pause. Our team checks the new copy before the request closes.</li>
-<li><b>The bank says no:</b> our approval stands. Continue without USD, try another bank, or stop.</li>
-<li><b>Risky business or country:</b> a red notice appears from EngageX Pay’s high-risk list and country coverage. A person still decides.</li>
+<li><b>The bank says no:</b> our approval stands. Continue without USD, try another bank, or stop. The right email to the client opens, without the bank’s reason.</li>
+<li><b>We turn a client down, or they withdraw:</b> the closing email opens. Reasons stay inside the dashboard.</li>
+<li><b>After go-live:</b> 30 days before a registration document or owner ID expires, ask for a new one. A change of business activity goes back to compliance. A client can add USD later through a bank review.</li>
+<li><b>Risky business or country:</b> a red notice appears, from EngageX Pay’s high-risk list and country coverage. A person still decides.</li>
 </ul>
 </div>
 <div>
@@ -85,6 +90,7 @@ footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line);
 <li>Open <b>Sample Software LLC</b>. Set Proof of address to Wrong, type “It is more than 90 days old”, and press Save and write email.</li>
 <li>Switch to <b>Board</b> and drag Sample Logistics Ltd to Going live. Press Undo.</li>
 <li>Open <b>Sample Booking GmbH</b> to see a live client the bank has asked for a new document.</li>
+<li>Open <b>Sample Design LLC</b> to see a renewal reminder for a document that expires soon.</li>
 <li><b>Reset demo</b> at the top brings everything back.</li>
 </ol>
 <p class="small">Emails are simulated unless you have the passcode. With it, a real demo copy goes to the address you type, never to the made-up client.</p>
