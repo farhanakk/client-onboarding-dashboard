@@ -89,9 +89,12 @@ An email counts only if it was sent or simulated.
    - otherwise the email for the day (Ask for correct one, Send reminder, Send final warning). After the final warning: Tell compliance. Then "Waiting for reply"
    - a document marked wrong after the last email, or with a new reason, must be asked for again
 3. Documents complete and terms accepted: Start compliance review.
-4. Compliance review at or past its limit: Ask reviewer for update (once a day).
-5. Bank review past its limit: Ask bank for update (once a day).
-6. Any other stage past its limit: Send reminder, unless a client email went out in the last 3 business days.
+4. An approved client changed its business activity: Ask compliance to reassess, then "Waiting for compliance" until someone presses Reassessment done (EngageX Pay's high-risk page: clients must notify them when activity changes).
+5. An approved client's registration document or owner ID expires within 30 days (ours): Ask for renewed document, then "Waiting for renewed document" until the date. On the date: Request the expired document, which marks it Wrong ("The document has expired") and clears the date until the new copy brings a new one.
+6. A Live client added USD: "Bank reviewing USD" with the bank-review limit, then Ask bank for update. The client stays Live.
+7. Compliance review at or past its limit: Ask reviewer for update (once a day).
+8. Bank review past its limit: Ask bank for update (once a day).
+9. Any other stage past its limit: Send reminder, unless a client email went out in the last 3 business days.
 
 **Last action** is the newest history line someone made (moves count; system side effects don't). **Next step due** is today when there is an action; otherwise the day the next one falls due: the next reminder day of an open request, 3 business days after the last client email when waiting for a reply, the next business day after asking the reviewer or bank, or the day the stage reaches its limit (review) or passes it (other stages). Live and Rejected clients have none. When a late client has already been chased, the problem reads "N days past the limit. Reminder already sent".
 
@@ -141,6 +144,10 @@ Each starts "Hello [contact]," ("Hello there," for the sample contact, "Hello," 
 
 Kinds: Wrong document, Reminder, Final warning, Missing documents, Company details, Help to go live (lists what is left as to-dos), General update, Ask our reviewer (says "target"), Tell compliance, Ask the bank.
 
+**When a client is turned down**, the matching email opens straight after saving, never with the reason: Onboarding stopped (our team, or the bank with Stop onboarding), Client withdrew (reason "Client withdrew"), or for the bank: no USD account / trying another bank.
+
+**Adding USD later:** Edit shows "Add USD" for clients without it. Before approval it simply joins the normal bank review; after approval the client goes to Bank review, or stays Live while the bank reviews it.
+
 **Checks, on the page and again in n8n:** subject and message present, subject one line, no `[placeholder]`, subject up to 150 and message up to 3,000 characters, and nothing a mail app could turn into a link or call (web addresses in any script, IP addresses, `mailto:`/`tel:`, 7 or more digits in a row).
 
 ## 12. The n8n send step
@@ -163,12 +170,12 @@ Today is 2026-12-07. Expected values (stage, time used, limit, total days, waiti
 | C06 | Documents | 9 | 5 | 11 | Client | Send reminder |
 | C07 | Company details | 1 | 3 | 1 | Client | On track |
 | C08 | Going live | 8 | 5 | 29 | Client | Waiting for reply |
-| C09 | Live | | | 19 | Nobody | Live |
+| C09 | Live | | | 19 | Client | Ask for renewed document |
 | C10 | Compliance review | 3 | 2 | 13 | Our team | Ask reviewer for update |
 | C11 | Rejected | | | | Nobody | Rejected |
 | C12 | Live | 3 | 14 | 21 | Client | Ask for correct one |
 
-Headline: 9 onboarding now, 5 past their limit, 20 days typical, 7 need action. If a change breaks one of these, fix the rule, not the expected value, unless EngageX Pay's docs say otherwise.
+Headline: 9 onboarding now, 5 past their limit, 20 days typical, 8 need action. If a change breaks one of these, fix the rule, not the expected value, unless EngageX Pay's docs say otherwise.
 
 ## 14. Look
 

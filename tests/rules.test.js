@@ -19,7 +19,7 @@ test('the 12 sample clients', () => {
     C06: ['Documents', 9, 5, 11, 'Client', 'Send reminder'],
     C07: ['Company details', 1, 3, 1, 'Client', 'On track'],
     C08: ['Going live', 8, 5, 29, 'Client', 'Waiting for reply'],
-    C09: ['Live', null, null, 19, 'Nobody', 'Live'],
+    C09: ['Live', null, null, 19, 'Client', 'Ask for renewed document'],
     C10: ['Compliance review', 3, 2, 13, 'Our team', 'Ask reviewer for update'],
     C11: ['Rejected', null, null, null, 'Nobody', 'Rejected'],
     C12: ['Live', 3, 14, 21, 'Client', 'Ask for correct one'],
@@ -32,14 +32,15 @@ test('the 12 sample clients', () => {
 });
 
 test('headline numbers', () => {
-  assert.deepEqual(R.headline(samples()), { onboarding: 9, late: 5, typical: 20, action: 7 });
+  assert.deepEqual(R.headline(samples()), { onboarding: 9, late: 5, typical: 20, action: 8 });
   assert.equal(R.headline([]).typical, null);
 });
 
 test('urgent clients come first, then Live, then Rejected', () => {
   const order = samples().sort((a, b) => R.rank(b) - R.rank(a)).map(c => c.id);
   assert.equal(order[0], 'C01');
-  assert.deepEqual(order.slice(-2), ['C09', 'C11']);
+  assert.equal(order.at(-1), 'C11');
+  assert.ok(order.indexOf('C09') < order.indexOf('C04')); // a renewal to ask for beats an on-track client
 });
 
 test('business days skip weekends', () => {
@@ -322,7 +323,8 @@ test('a live client’s document going from wrong to missing stays open', () => 
 
 test('missing documents are shown after the Documents stage too', () => {
   const c = get('C09');
-  R.editClient(c, { activity: 'disclose' });
+  R.editClient(c, { regExpiry: '', activity: 'disclose' });
+  R.reassessed(c);
   assert.equal(R.describe(c).problem, '2 documents missing');
 });
 
@@ -410,7 +412,7 @@ test('last action and when the next step is due', () => {
   assert.deepEqual(d('C01'), ['2026-12-02', 'Sent: Reminder for wrong document', TODAY]);
   assert.deepEqual(d('C04'), ['2026-12-03', 'Moved to Compliance review', '2026-12-09']);
   assert.deepEqual(d('C07'), ['2026-12-04', 'Client added', '2026-12-10']);
-  assert.equal(R.describe(get('C09')).due, null);
+  assert.equal(R.describe(get('C09')).due, TODAY);
   assert.equal(R.describe(get('C11')).due, null);
   const c = get('C02');
   send(c, 'remind');
@@ -434,7 +436,7 @@ test('a sample request shows as the last action', () => {
 });
 
 test('the client is told when the bank says no, without the reason', () => {
-  for (const [outcome, kind, words] of [['without', 'bankUsdOff', /could not approve a USD account/], ['another', 'bankAnother', /another banking partner/], ['stop', 'bankStop', /unable to continue your onboarding/]]) {
+  for (const [outcome, kind, words] of [['without', 'bankUsdOff', /could not approve a USD account/], ['another', 'bankAnother', /another banking partner/], ['stop', 'stopped', /unable to continue your onboarding/]]) {
     const c = get('C05');
     R.bankRefuses(c, outcome, 'Ownership could not be confirmed', 'secret note');
     const m = draft(c, kind);
@@ -489,4 +491,56 @@ test('round 2 fixes', () => {
   R.setDocument(c, 0, 'Received');
   assert.match(draft(c, 'update').body, /checking it now/);
   assert.match(draft(get('C08'), 'update').body, /last steps ready/);
+});
+
+test('documents that expire after approval', () => {
+  const c = get('C09');
+  let i = R.describe(c);
+  assert.deepEqual([i.label, i.problem, i.waiting], ['Ask for renewed document', 'Registration document expires 28 Dec', 'Client']);
+  assert.match(draft(c, 'renew').body, /expires on 28 Dec/);
+  send(c, 'renew');
+  i = R.describe(c);
+  assert.deepEqual([i.label, i.due], ['Waiting for renewed document', '2026-12-28']);
+  assert.equal(R.describe(c, '2026-12-28').label, 'Request the expired document');
+  R.requestExpired(c, '2026-12-28');
+  assert.deepEqual([c.docs[0].status, c.regExpiry, R.stageOf(c), R.describe(c, '2026-12-28').label], ['Wrong', '', 'Live', 'Ask for correct one']);
+  assert.equal(R.describe(get('C03')).label, 'Ask reviewer for update'); // not approved yet: no renewal steps
+});
+
+test('a live client who changes its business is reassessed', () => {
+  const c = get('C09');
+  R.editClient(c, { regExpiry: '', activity: 'disclose' });
+  let i = R.describe(c);
+  assert.deepEqual([i.label, i.waiting, R.stageOf(c)], ['Ask compliance to reassess', 'Our team', 'Live']);
+  assert.match(draft(c, 'reassess').body, /changed from “nothing to disclose” to “regulated or high risk”/);
+  send(c, 'reassess');
+  assert.equal(R.describe(c).label, 'Waiting for compliance');
+  R.reassessed(c);
+  assert.equal(c.reassess, null);
+  assert.equal(R.describe(c).problem, '2 documents missing');
+  R.editClient(get('C03'), { activity: 'disclose' }); // before approval: the normal review covers it
+  assert.equal(get('C03').reassess ?? null, null);
+});
+
+test('a client adds USD later', () => {
+  const live = get('C10');
+  R.moveTo(live, 'Live');
+  R.editClient(live, { needsUsd: true });
+  let i = R.describe(live);
+  assert.deepEqual([i.stage, i.waiting, i.label, live.bankDecision, live.apiStatus], ['Live', 'Bank', 'Bank reviewing USD', 'PENDING', 'APPROVED']);
+  assert.equal(R.describe(live, '2026-12-11').label, 'Ask bank for update');
+  R.setBankDecision(live, 'APPROVED');
+  assert.deepEqual([R.stageOf(live), R.describe(live).waiting], ['Live', 'Nobody']);
+  const going = get('C10');
+  R.moveTo(going, 'Going live');
+  R.editClient(going, { needsUsd: true });
+  assert.equal(R.stageOf(going), 'Bank review');
+});
+
+test('our team’s rejection and a withdrawal are told to the client without the reason', () => {
+  const c = get('C04');
+  R.rejectByTeam(c, 'Did not pass compliance checks', 'internal note');
+  assert.doesNotMatch(draft(c, 'stopped').body, /compliance checks|internal/);
+  assert.match(draft(c, 'withdrawn').body, /closed your onboarding/);
+  for (const k of ['stopped', 'withdrawn', 'renew', 'reassess']) assert.equal(checkEmail(draft(get('C09'), k)), '', k);
 });

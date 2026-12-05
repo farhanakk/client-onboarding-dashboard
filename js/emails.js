@@ -1,6 +1,6 @@
 // Email wording, and the checks made before an email leaves the page. The n8n workflow repeats the checks.
 import { TODAY, INTERNAL } from './settings.js';
-import { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails, docsToCheck } from './rules.js';
+import { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails, docsToCheck, expiring } from './rules.js';
 
 export const KINDS = {
   fix: 'Wrong document',
@@ -12,10 +12,13 @@ export const KINDS = {
   update: 'General update',
   reviewer: 'Ask our reviewer for an update',
   escalate: 'Tell compliance',
+  reassess: 'Ask compliance to reassess',
+  renew: 'Renewal reminder',
   bankask: 'Ask the bank for an update',
   bankUsdOff: 'Bank said no: going on without USD',
   bankAnother: 'Bank said no: trying another bank',
-  bankStop: 'Bank said no: onboarding stopped',
+  stopped: 'Onboarding stopped',
+  withdrawn: 'Client withdrew',
 };
 
 export const recipientOf = (c, kind) => INTERNAL[kind] || c.email;
@@ -38,6 +41,7 @@ export function draft(c, kind, today = TODAY) {
   const approved = isApproved(c), byBank = approved && asked.some(d => d.askedBy === 'bank');
   const paused = byBank && stage === 'Live' ? ' Payments that depend on this bank are paused until the new copy has been reviewed. Your other payments are not affected.' : '';
   const details = missingDetails(c);
+  const soon = expiring(c, today)[0], expiringName = soon ? soon.doc.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase()) : 'document', expiringDate = soon ? niceDate(soon.date) : '[date]';
   const toSend = [...missingDocs(c).map(d => d.name), ...(c.ticks.terms ? [] : ['Your acceptance of the terms of service'])];
   const left = [...goLiveItems(c).filter(([k]) => !c.ticks[k]).map(([k]) => toDo(c, k)), 'Make your first payment'];
   const [subject, text] = {
@@ -59,7 +63,10 @@ export function draft(c, kind, today = TODAY) {
     // The bank's reason is never given to the client
     bankUsdOff: () => ['An update on your USD account', `Our banking partner has finished its review and could not approve a USD account for you. Your account is still approved, and you can keep using the payouts that don’t need a USD account.${stage === 'Live' ? '' : `\n\nThis is what is left to go live:\n\n${bullets(left)}`}\n\nIf you have any questions, reply here and we will help.`],
     bankAnother: () => ['An update on your onboarding', 'The bank review is taking longer than planned, so we are now working with another banking partner. This usually takes 2 to 3 days. You don’t need to do anything right now. We will write to you as soon as there is a decision.'],
-    bankStop: () => ['An update on your onboarding', 'Thank you for your interest in working with us. After careful review, we are unable to continue your onboarding at this time.\n\nIf you have any questions, reply to this email.'],
+    withdrawn: () => ['Your onboarding is closed', 'Thank you for letting us know. We have closed your onboarding for now. If you change your mind, reply to this email and we will pick it up again.'],
+    renew: () => [`Your ${expiringName} expires soon`, `Our records show that your ${expiringName} expires on ${expiringDate}. Please send us an up-to-date copy before then, so your account keeps running smoothly.\n\nIf you have already renewed it, reply here with the new copy.`],
+    reassess: () => [`Reassessment needed: ${name}`, `${name} has told us its business activity changed from “${c.reassess?.from || 'what we approved'}” to “${c.reassess?.to || 'something new'}”.\n\nCan you reassess the account and tell me if anything needs to change?`],
+    stopped: () => ['An update on your onboarding', 'Thank you for your interest in working with us. After careful review, we are unable to continue your onboarding at this time.\n\nIf you have any questions, reply to this email.'],
     bankask: () => [`Review update needed: ${name}`, `${name} has been in your review since ${niceDate(c.visits.at(-1).from)}.\n\nDo you need anything from us? We would like to give them a date.`],
   }[kind]();
   const hello = INTERNAL[kind] ? 'Hello,' : !c.contact || c.contact === 'Sample contact' ? 'Hello there,' : `Hello ${safe(c.contact)},`;

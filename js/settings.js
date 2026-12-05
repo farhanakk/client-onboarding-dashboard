@@ -20,6 +20,7 @@ export const LIMITS = {
 };
 export const REVIEW_LIMITS = { low: 1, standard: 2, high: 4, 'politically exposed': 5 }; // docs
 export const REPLY_DAYS = 3; // ours: wait this many business days before reminding again
+export const RENEW_DAYS = 30; // ours: ask for a renewed document this many days before it expires
 
 // Calendar days since we asked for a correct document (docs)
 export const FIX_DAYS = {
@@ -27,7 +28,7 @@ export const FIX_DAYS = {
   urgent: { remind: 3, final: 5, reply: 7, restrict: 8, offboard: 30 },
 };
 
-export const INTERNAL = { reviewer: 'compliance@ourteam.example', escalate: 'compliance@ourteam.example', bankask: 'onboarding@bank.example' };
+export const INTERNAL = { reviewer: 'compliance@ourteam.example', escalate: 'compliance@ourteam.example', reassess: 'compliance@ourteam.example', bankask: 'onboarding@bank.example' };
 
 const D = {
   reg: ['Registration document', 'REGISTRATION_DOCUMENT'],
@@ -86,7 +87,7 @@ export const ACTIVITY_HELP = {
 };
 
 export const WRONG_REASONS = ['It is more than 90 days old', 'The company name doesn’t match the registration document', 'Ownership doesn’t add up to 100%', 'The document has expired', 'Some pages are missing', 'It isn’t signed'];
-export const REJECT_REASONS = ['Documents could not be verified', 'Ownership could not be confirmed', 'Business type is not supported', 'Country is not supported', 'Did not pass compliance checks', 'Client did not send what we asked for', 'Other'];
+export const REJECT_REASONS = ['Documents could not be verified', 'Ownership could not be confirmed', 'Business type is not supported', 'Country is not supported', 'Did not pass compliance checks', 'Client did not send what we asked for', 'Client withdrew', 'Other'];
 
 // Made-up clients. Expected results for each one are in tests/rules.test.js.
 export const SAMPLES = [
@@ -98,7 +99,7 @@ export const SAMPLES = [
   { id: 'C06', name: 'Sample Freelance LLC', country: 'Pakistan', currencies: 'USD, PKR', type: 'LLC', risk: 'standard', owner: 'Alex', apiStatus: 'INCOMPLETE', usesApi: true, received: 4, visits: [['Company details', '2026-11-20'], ['Documents', '2026-11-24']], emails: [['missing', '2026-12-01']] },
   { id: 'C07', name: 'Sample Learning Society', country: 'Nigeria', phone: '', registration: '', type: 'Non-profit', risk: 'high', owner: 'Farhan', apiStatus: 'INCOMPLETE', currencies: 'USD, NGN', visits: [['Company details', '2026-12-04']] },
   { id: 'C08', name: 'Sample Wallet Inc', country: 'Brazil', localPayouts: false, type: 'Corporation', risk: 'high', owner: 'Alex', apiStatus: 'APPROVED', usesApi: true, activity: 'disclose', visits: [['Company details', '2026-10-27'], ['Documents', '2026-10-29'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-18'], ['Going live', '2026-11-25']], emails: [['golive', '2026-12-04']] },
-  { id: 'C09', name: 'Sample Design LLC', country: 'United Kingdom', currencies: 'USD, GBP', type: 'LLC', risk: 'low', owner: 'Farhan', apiStatus: 'APPROVED', firstPayment: '2026-11-27', visits: [['Company details', '2026-11-02'], ['Documents', '2026-11-04'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-13'], ['Going live', '2026-11-18'], ['Live', '2026-11-27']] },
+  { id: 'C09', name: 'Sample Design LLC', country: 'United Kingdom', currencies: 'USD, GBP', regExpiry: '2026-12-28', type: 'LLC', risk: 'low', owner: 'Farhan', apiStatus: 'APPROVED', firstPayment: '2026-11-27', visits: [['Company details', '2026-11-02'], ['Documents', '2026-11-04'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-13'], ['Going live', '2026-11-18'], ['Live', '2026-11-27']] },
   { id: 'C10', name: 'Sample Consulting', country: 'Indonesia', type: 'Sole proprietor', risk: 'low', owner: 'Alex', apiStatus: 'REVIEWING', needsUsd: false, currencies: 'IDR', visits: [['Company details', '2026-11-18'], ['Documents', '2026-11-19'], ['Compliance review', '2026-11-26'], ['Fix needed', '2026-11-30'], ['Compliance review', '2026-12-04']] },
   { id: 'C11', name: 'Sample Trading Ltd', country: 'Bahrain', localPayouts: false, type: 'LLC', risk: 'high', owner: 'Farhan', apiStatus: 'APPROVED', bankDecision: 'REJECTED', rejected: { by: 'bank', reason: 'Ownership could not be confirmed', details: '' }, visits: [['Company details', '2026-11-04'], ['Documents', '2026-11-06'], ['Compliance review', '2026-11-17'], ['Bank review', '2026-11-19'], ['Rejected', '2026-11-25']] },
   { id: 'C12', name: 'Sample Booking GmbH', country: 'Germany', currencies: 'USD, EUR', type: 'LLC', risk: 'standard', owner: 'Alex', apiStatus: 'APPROVED', usesApi: true, firstPayment: '2026-11-18', fixStarted: '2026-12-04', askedBy: 'bank', wrong: ['Registration document', 'The document has expired'], visits: [['Company details', '2026-10-20'], ['Documents', '2026-10-22'], ['Compliance review', '2026-10-30'], ['Bank review', '2026-11-03'], ['Going live', '2026-11-06'], ['Live', '2026-11-18']] },

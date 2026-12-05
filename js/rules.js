@@ -1,6 +1,6 @@
 // The onboarding rules. Plain functions: a client and today's date in, answers or a changed client out.
 // The screens and the tests both use these. Day counts, "late" and the next action are never saved.
-import { TODAY, STAGES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, FIX_DAYS, INTERNAL, documentsFor } from './settings.js';
+import { TODAY, STAGES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, RENEW_DAYS, FIX_DAYS, INTERNAL, documentsFor } from './settings.js';
 import { countryClass } from './countries.js';
 
 // ---- dates ----
@@ -57,6 +57,19 @@ export function warnings(c) {
   return out;
 }
 
+// A live client who asked for USD later waits for the bank while staying Live
+export const usdPending = c => !!c.firstPayment && isApproved(c) && wantsUsd(c) && c.bankDecision !== 'APPROVED';
+
+// Documents with an expiry date that is close or past, for approved clients
+const EXPIRES = [['regExpiry', ['REGISTRATION_DOCUMENT', 'FORMATION_DOCUMENT', 'PROOF_OF_TAX_IDENTIFICATION', 'CONSTITUTIONAL_DOCUMENT']], ['idExpiry', [null]]];
+export function expiring(c, today = TODAY) {
+  if (!isApproved(c)) return [];
+  return EXPIRES.map(([field, codes]) => {
+    const doc = codes.map(code => c.docs.find(d => d.code === code)).find(Boolean);
+    return c[field] && doc && calendarDays(today, c[field]) <= RENEW_DAYS ? { field, date: c[field], doc } : null;
+  }).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
 export const goLiveItems = c => [
   ['agreement', 'Agreement signed'],
   ...(c.usesApi ? [['testing', 'Testing finished'], ['keys', 'Live API keys issued']] : []),
@@ -104,16 +117,28 @@ function nextAction(c, s, used, limit, late, today) {
 
   if (readyForReview(c)) return { kind: 'review', button: 'Start compliance review' };
 
+  // A live client changed its business: compliance reassesses
+  if (c.reassess) return c.emails.some(m => counts(m) && m.kind === 'reassess' && m.date >= c.reassess.since) ? { label: 'Waiting for compliance', due: addBusinessDays(today, 1) } : { kind: 'reassess', button: 'Ask compliance to reassess' };
+
+  // A document on file is about to expire
+  const exp = expiring(c, today);
+  if (exp.length) {
+    if (exp.some(e => e.date <= today)) return { kind: 'expired', button: 'Request the expired document' };
+    const asked = c.emails.some(m => counts(m) && m.kind === 'renew' && m.date >= addDays(exp[0].date, -RENEW_DAYS));
+    return asked ? { label: 'Waiting for renewed document', due: exp[0].date } : { kind: 'renew', button: 'Ask for renewed document' };
+  }
+
   const visit = c.visits.at(-1);
   const askedToday = kind => c.emails.some(m => counts(m) && m.kind === kind && m.date === today);
   const tomorrow = addBusinessDays(today, 1);
   if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today', due: tomorrow } : { kind: 'reviewer', button: 'Ask reviewer for update' };
-  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
+  if ((s === 'Bank review' || usdPending(c)) && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
   if (late) {
     const last = c.emails.filter(m => counts(m) && !INTERNAL[m.kind] && m.kind !== 'update' && m.date >= visit.from).map(m => m.date).sort().at(-1);
     if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply', due: addBusinessDays(last, REPLY_DAYS), chased: last };
     return { kind: { 'Company details': 'details', 'Documents': 'missing', 'Going live': 'golive' }[s], button: 'Send reminder' };
   }
+  if (usdPending(c)) return { label: 'Bank reviewing USD', due: addBusinessDays(today, limit - used + 1) };
   if (s === 'Live' || limit === null) return { label: s === 'Live' ? 'Live' : 'On track' };
   // On track: the next step falls due when the stage reaches its limit (review) or passes it (the rest)
   return { label: 'On track', due: s === 'Compliance review' ? addBusinessDays(today, limit - used) : addBusinessDays(today, limit - used + 1) };
@@ -128,7 +153,11 @@ function problemOf(c, s, used, limit, late, chased) {
     if (asked.length) return asked.map(d => `${d.name}: ${d.status === 'Wrong' ? d.reason : 'not received'}`).join('. ');
     return check.length ? `New copy to check: ${check.map(d => d.name).join(', ')}` : 'Document not chosen yet';
   }
+  if (c.reassess) return `Business activity changed to “${c.reassess.to}”: reassessment needed`;
+  const exp = expiring(c);
+  if (exp.length) return exp.map(e => `${e.doc.name} ${e.date <= TODAY ? 'expired' : 'expires'} ${niceDate(e.date)}`).join('. ');
   const missing = s === 'Company details' ? 0 : missingDocs(c).length;
+  if (usdPending(c) && !late) return 'USD bank review in progress';
   if (late) return `${plural(used - limit)} past the limit${chased ? '. Reminder already sent' : ''}`;
   if (s === 'Compliance review' && used === limit) return 'Review is due today';
   if (s === 'Company details' && missingDetails(c).length) return 'Still needed: ' + missingDetails(c).join(', ').toLowerCase();
@@ -159,9 +188,12 @@ export function describe(c, today = TODAY) {
   } else if (!done) {
     used = businessDays(c.visits.at(-1).from, today);
     limit = LIMITS[stage];
+  } else if (usdPending(c)) {
+    used = businessDays(c.usdSince || c.visits.at(-1).from, today);
+    limit = LIMITS['Bank review'];
   }
   const late = limit !== null && used > limit;
-  const waiting = stage === 'Rejected' ? 'Nobody' : checking || readyForReview(c) ? 'Our team' : c.fixStarted ? 'Client'
+  const waiting = stage === 'Rejected' ? 'Nobody' : checking || readyForReview(c) || (c.reassess && !c.fixStarted) ? 'Our team' : c.fixStarted || expiring(c, today).length ? 'Client' : usdPending(c) ? 'Bank'
     : { 'Live': 'Nobody', 'Compliance review': 'Our team', 'Bank review': 'Bank' }[stage] || 'Client';
   const next = nextAction(c, stage, used, limit, late, today);
   return {
@@ -386,6 +418,19 @@ export function restrict(c, today = TODAY) {
   c.restrictedOn = today;
   say(c, `Account restricted: no correct document by day ${fixDays(c).restrict}`, 'You', today);
 }
+// The documents that expired become a normal request. The date is cleared until the new copy brings a new one.
+export function requestExpired(c, today = TODAY) {
+  for (const e of expiring(c, today).filter(x => x.date <= today)) {
+    c[e.field] = '';
+    setDocument(c, c.docs.indexOf(e.doc), 'Wrong', 'The document has expired', 'team', today);
+  }
+}
+
+export function reassessed(c, today = TODAY) {
+  say(c, `Compliance reassessed the account after the change to “${c.reassess.to}”`, 'You', today);
+  c.reassess = null;
+}
+
 export function startOffboarding(c, today = TODAY) {
   c.offboardOn = today;
   say(c, `Offboarding review started: day ${fixDays(c).offboard} reached`, 'You', today);
@@ -411,7 +456,7 @@ export function newClient(fields, today = TODAY) {
     contact: '', email: '', phone: '', website: '', registration: '', volume: '', currencies: '',
     needsUsd: true, localPayouts: true, usesApi: false, activity: 'none', companyOwner: false,
     detailsDone: false, apiStatus: 'INCOMPLETE', usdOff: false, rejected: null,
-    fixStarted: null, fixRound: 0, firstPayment: null, restrictedOn: null, offboardOn: null,
+    fixStarted: null, fixRound: 0, firstPayment: null, restrictedOn: null, offboardOn: null, reassess: null, regExpiry: '', idExpiry: '', usdSince: null,
     ticks: { terms: false, agreement: false, testing: false, keys: false, usdAccount: false, topUp: false },
     visits: [{ stage: 'Company details', from: today, to: null }], emails: [], history: [], version: 1,
     ...fields,
@@ -425,9 +470,22 @@ export function newClient(fields, today = TODAY) {
 
 export function editClient(c, fields, today = TODAY) {
   const had = askedDocs(c).length, gaps = missingDocs(c).length + wrongDocs(c).length;
+  const was = { approved: isApproved(c), activity: c.activity, usd: c.needsUsd };
   Object.assign(c, fields);
   syncDocuments(c);
   say(c, 'Client information updated', 'You', today);
+  // Approved clients must tell EngageX Pay when their business changes
+  if (was.approved && fields.activity && fields.activity !== was.activity) {
+    const names = { none: 'nothing to disclose', disclose: 'regulated or high risk', prohibited: 'prohibited' };
+    c.reassess = { since: today, from: names[was.activity], to: names[c.activity] };
+    say(c, `Business activity changed to “${c.reassess.to}”: compliance must reassess`, 'You', today);
+  }
+  // USD added later goes through a bank review; our approval stands
+  if (!was.usd && c.needsUsd) {
+    Object.assign(c, { usdOff: false, bankDecision: 'PENDING', usdSince: today });
+    say(c, 'USD added: the bank reviews it after our approval', 'You', today);
+    enterStage(c, today);
+  }
   if (c.apiStatus === 'ACTION_REQUIRED') {
     if (had && !askedDocs(c).length) setApiStatus(c, 'REVIEWING', today);
   } else {

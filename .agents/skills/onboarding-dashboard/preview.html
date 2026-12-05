@@ -246,6 +246,7 @@ const LIMITS = {
 };
 const REVIEW_LIMITS = { low: 1, standard: 2, high: 4, 'politically exposed': 5 }; // docs
 const REPLY_DAYS = 3; // ours: wait this many business days before reminding again
+const RENEW_DAYS = 30; // ours: ask for a renewed document this many days before it expires
 
 // Calendar days since we asked for a correct document (docs)
 const FIX_DAYS = {
@@ -253,7 +254,7 @@ const FIX_DAYS = {
   urgent: { remind: 3, final: 5, reply: 7, restrict: 8, offboard: 30 },
 };
 
-const INTERNAL = { reviewer: 'compliance@ourteam.example', escalate: 'compliance@ourteam.example', bankask: 'onboarding@bank.example' };
+const INTERNAL = { reviewer: 'compliance@ourteam.example', escalate: 'compliance@ourteam.example', reassess: 'compliance@ourteam.example', bankask: 'onboarding@bank.example' };
 
 const D = {
   reg: ['Registration document', 'REGISTRATION_DOCUMENT'],
@@ -312,7 +313,7 @@ const ACTIVITY_HELP = {
 };
 
 const WRONG_REASONS = ['It is more than 90 days old', 'The company name doesn’t match the registration document', 'Ownership doesn’t add up to 100%', 'The document has expired', 'Some pages are missing', 'It isn’t signed'];
-const REJECT_REASONS = ['Documents could not be verified', 'Ownership could not be confirmed', 'Business type is not supported', 'Country is not supported', 'Did not pass compliance checks', 'Client did not send what we asked for', 'Other'];
+const REJECT_REASONS = ['Documents could not be verified', 'Ownership could not be confirmed', 'Business type is not supported', 'Country is not supported', 'Did not pass compliance checks', 'Client did not send what we asked for', 'Client withdrew', 'Other'];
 
 // Made-up clients. Expected results for each one are in tests/rules.test.js.
 const SAMPLES = [
@@ -324,16 +325,16 @@ const SAMPLES = [
   { id: 'C06', name: 'Sample Freelance LLC', country: 'Pakistan', currencies: 'USD, PKR', type: 'LLC', risk: 'standard', owner: 'Alex', apiStatus: 'INCOMPLETE', usesApi: true, received: 4, visits: [['Company details', '2026-11-20'], ['Documents', '2026-11-24']], emails: [['missing', '2026-12-01']] },
   { id: 'C07', name: 'Sample Learning Society', country: 'Nigeria', phone: '', registration: '', type: 'Non-profit', risk: 'high', owner: 'Farhan', apiStatus: 'INCOMPLETE', currencies: 'USD, NGN', visits: [['Company details', '2026-12-04']] },
   { id: 'C08', name: 'Sample Wallet Inc', country: 'Brazil', localPayouts: false, type: 'Corporation', risk: 'high', owner: 'Alex', apiStatus: 'APPROVED', usesApi: true, activity: 'disclose', visits: [['Company details', '2026-10-27'], ['Documents', '2026-10-29'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-18'], ['Going live', '2026-11-25']], emails: [['golive', '2026-12-04']] },
-  { id: 'C09', name: 'Sample Design LLC', country: 'United Kingdom', currencies: 'USD, GBP', type: 'LLC', risk: 'low', owner: 'Farhan', apiStatus: 'APPROVED', firstPayment: '2026-11-27', visits: [['Company details', '2026-11-02'], ['Documents', '2026-11-04'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-13'], ['Going live', '2026-11-18'], ['Live', '2026-11-27']] },
+  { id: 'C09', name: 'Sample Design LLC', country: 'United Kingdom', currencies: 'USD, GBP', regExpiry: '2026-12-28', type: 'LLC', risk: 'low', owner: 'Farhan', apiStatus: 'APPROVED', firstPayment: '2026-11-27', visits: [['Company details', '2026-11-02'], ['Documents', '2026-11-04'], ['Compliance review', '2026-11-12'], ['Bank review', '2026-11-13'], ['Going live', '2026-11-18'], ['Live', '2026-11-27']] },
   { id: 'C10', name: 'Sample Consulting', country: 'Indonesia', type: 'Sole proprietor', risk: 'low', owner: 'Alex', apiStatus: 'REVIEWING', needsUsd: false, currencies: 'IDR', visits: [['Company details', '2026-11-18'], ['Documents', '2026-11-19'], ['Compliance review', '2026-11-26'], ['Fix needed', '2026-11-30'], ['Compliance review', '2026-12-04']] },
   { id: 'C11', name: 'Sample Trading Ltd', country: 'Bahrain', localPayouts: false, type: 'LLC', risk: 'high', owner: 'Farhan', apiStatus: 'APPROVED', bankDecision: 'REJECTED', rejected: { by: 'bank', reason: 'Ownership could not be confirmed', details: '' }, visits: [['Company details', '2026-11-04'], ['Documents', '2026-11-06'], ['Compliance review', '2026-11-17'], ['Bank review', '2026-11-19'], ['Rejected', '2026-11-25']] },
   { id: 'C12', name: 'Sample Booking GmbH', country: 'Germany', currencies: 'USD, EUR', type: 'LLC', risk: 'standard', owner: 'Alex', apiStatus: 'APPROVED', usesApi: true, firstPayment: '2026-11-18', fixStarted: '2026-12-04', askedBy: 'bank', wrong: ['Registration document', 'The document has expired'], visits: [['Company details', '2026-10-20'], ['Documents', '2026-10-22'], ['Compliance review', '2026-10-30'], ['Bank review', '2026-11-03'], ['Going live', '2026-11-06'], ['Live', '2026-11-18']] },
 ];
 
-return { TODAY, SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, FIX_DAYS, INTERNAL, TYPES, documentsFor, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, SAMPLES };
+return { TODAY, SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, RENEW_DAYS, FIX_DAYS, INTERNAL, TYPES, documentsFor, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, SAMPLES };
 })();
 M.rules = (() => {
-const { TODAY, STAGES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, FIX_DAYS, INTERNAL, documentsFor } = M.settings;
+const { TODAY, STAGES, LIMITS, REVIEW_LIMITS, REPLY_DAYS, RENEW_DAYS, FIX_DAYS, INTERNAL, documentsFor } = M.settings;
 const { countryClass } = M.countries;
 // The onboarding rules. Plain functions: a client and today's date in, answers or a changed client out.
 // The screens and the tests both use these. Day counts, "late" and the next action are never saved.
@@ -392,6 +393,19 @@ function warnings(c) {
   return out;
 }
 
+// A live client who asked for USD later waits for the bank while staying Live
+const usdPending = c => !!c.firstPayment && isApproved(c) && wantsUsd(c) && c.bankDecision !== 'APPROVED';
+
+// Documents with an expiry date that is close or past, for approved clients
+const EXPIRES = [['regExpiry', ['REGISTRATION_DOCUMENT', 'FORMATION_DOCUMENT', 'PROOF_OF_TAX_IDENTIFICATION', 'CONSTITUTIONAL_DOCUMENT']], ['idExpiry', [null]]];
+function expiring(c, today = TODAY) {
+  if (!isApproved(c)) return [];
+  return EXPIRES.map(([field, codes]) => {
+    const doc = codes.map(code => c.docs.find(d => d.code === code)).find(Boolean);
+    return c[field] && doc && calendarDays(today, c[field]) <= RENEW_DAYS ? { field, date: c[field], doc } : null;
+  }).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
 const goLiveItems = c => [
   ['agreement', 'Agreement signed'],
   ...(c.usesApi ? [['testing', 'Testing finished'], ['keys', 'Live API keys issued']] : []),
@@ -439,16 +453,28 @@ function nextAction(c, s, used, limit, late, today) {
 
   if (readyForReview(c)) return { kind: 'review', button: 'Start compliance review' };
 
+  // A live client changed its business: compliance reassesses
+  if (c.reassess) return c.emails.some(m => counts(m) && m.kind === 'reassess' && m.date >= c.reassess.since) ? { label: 'Waiting for compliance', due: addBusinessDays(today, 1) } : { kind: 'reassess', button: 'Ask compliance to reassess' };
+
+  // A document on file is about to expire
+  const exp = expiring(c, today);
+  if (exp.length) {
+    if (exp.some(e => e.date <= today)) return { kind: 'expired', button: 'Request the expired document' };
+    const asked = c.emails.some(m => counts(m) && m.kind === 'renew' && m.date >= addDays(exp[0].date, -RENEW_DAYS));
+    return asked ? { label: 'Waiting for renewed document', due: exp[0].date } : { kind: 'renew', button: 'Ask for renewed document' };
+  }
+
   const visit = c.visits.at(-1);
   const askedToday = kind => c.emails.some(m => counts(m) && m.kind === kind && m.date === today);
   const tomorrow = addBusinessDays(today, 1);
   if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today', due: tomorrow } : { kind: 'reviewer', button: 'Ask reviewer for update' };
-  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
+  if ((s === 'Bank review' || usdPending(c)) && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
   if (late) {
     const last = c.emails.filter(m => counts(m) && !INTERNAL[m.kind] && m.kind !== 'update' && m.date >= visit.from).map(m => m.date).sort().at(-1);
     if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply', due: addBusinessDays(last, REPLY_DAYS), chased: last };
     return { kind: { 'Company details': 'details', 'Documents': 'missing', 'Going live': 'golive' }[s], button: 'Send reminder' };
   }
+  if (usdPending(c)) return { label: 'Bank reviewing USD', due: addBusinessDays(today, limit - used + 1) };
   if (s === 'Live' || limit === null) return { label: s === 'Live' ? 'Live' : 'On track' };
   // On track: the next step falls due when the stage reaches its limit (review) or passes it (the rest)
   return { label: 'On track', due: s === 'Compliance review' ? addBusinessDays(today, limit - used) : addBusinessDays(today, limit - used + 1) };
@@ -463,7 +489,11 @@ function problemOf(c, s, used, limit, late, chased) {
     if (asked.length) return asked.map(d => `${d.name}: ${d.status === 'Wrong' ? d.reason : 'not received'}`).join('. ');
     return check.length ? `New copy to check: ${check.map(d => d.name).join(', ')}` : 'Document not chosen yet';
   }
+  if (c.reassess) return `Business activity changed to “${c.reassess.to}”: reassessment needed`;
+  const exp = expiring(c);
+  if (exp.length) return exp.map(e => `${e.doc.name} ${e.date <= TODAY ? 'expired' : 'expires'} ${niceDate(e.date)}`).join('. ');
   const missing = s === 'Company details' ? 0 : missingDocs(c).length;
+  if (usdPending(c) && !late) return 'USD bank review in progress';
   if (late) return `${plural(used - limit)} past the limit${chased ? '. Reminder already sent' : ''}`;
   if (s === 'Compliance review' && used === limit) return 'Review is due today';
   if (s === 'Company details' && missingDetails(c).length) return 'Still needed: ' + missingDetails(c).join(', ').toLowerCase();
@@ -494,9 +524,12 @@ function describe(c, today = TODAY) {
   } else if (!done) {
     used = businessDays(c.visits.at(-1).from, today);
     limit = LIMITS[stage];
+  } else if (usdPending(c)) {
+    used = businessDays(c.usdSince || c.visits.at(-1).from, today);
+    limit = LIMITS['Bank review'];
   }
   const late = limit !== null && used > limit;
-  const waiting = stage === 'Rejected' ? 'Nobody' : checking || readyForReview(c) ? 'Our team' : c.fixStarted ? 'Client'
+  const waiting = stage === 'Rejected' ? 'Nobody' : checking || readyForReview(c) || (c.reassess && !c.fixStarted) ? 'Our team' : c.fixStarted || expiring(c, today).length ? 'Client' : usdPending(c) ? 'Bank'
     : { 'Live': 'Nobody', 'Compliance review': 'Our team', 'Bank review': 'Bank' }[stage] || 'Client';
   const next = nextAction(c, stage, used, limit, late, today);
   return {
@@ -721,6 +754,19 @@ function restrict(c, today = TODAY) {
   c.restrictedOn = today;
   say(c, `Account restricted: no correct document by day ${fixDays(c).restrict}`, 'You', today);
 }
+// The documents that expired become a normal request. The date is cleared until the new copy brings a new one.
+function requestExpired(c, today = TODAY) {
+  for (const e of expiring(c, today).filter(x => x.date <= today)) {
+    c[e.field] = '';
+    setDocument(c, c.docs.indexOf(e.doc), 'Wrong', 'The document has expired', 'team', today);
+  }
+}
+
+function reassessed(c, today = TODAY) {
+  say(c, `Compliance reassessed the account after the change to “${c.reassess.to}”`, 'You', today);
+  c.reassess = null;
+}
+
 function startOffboarding(c, today = TODAY) {
   c.offboardOn = today;
   say(c, `Offboarding review started: day ${fixDays(c).offboard} reached`, 'You', today);
@@ -746,7 +792,7 @@ function newClient(fields, today = TODAY) {
     contact: '', email: '', phone: '', website: '', registration: '', volume: '', currencies: '',
     needsUsd: true, localPayouts: true, usesApi: false, activity: 'none', companyOwner: false,
     detailsDone: false, apiStatus: 'INCOMPLETE', usdOff: false, rejected: null,
-    fixStarted: null, fixRound: 0, firstPayment: null, restrictedOn: null, offboardOn: null,
+    fixStarted: null, fixRound: 0, firstPayment: null, restrictedOn: null, offboardOn: null, reassess: null, regExpiry: '', idExpiry: '', usdSince: null,
     ticks: { terms: false, agreement: false, testing: false, keys: false, usdAccount: false, topUp: false },
     visits: [{ stage: 'Company details', from: today, to: null }], emails: [], history: [], version: 1,
     ...fields,
@@ -760,9 +806,22 @@ function newClient(fields, today = TODAY) {
 
 function editClient(c, fields, today = TODAY) {
   const had = askedDocs(c).length, gaps = missingDocs(c).length + wrongDocs(c).length;
+  const was = { approved: isApproved(c), activity: c.activity, usd: c.needsUsd };
   Object.assign(c, fields);
   syncDocuments(c);
   say(c, 'Client information updated', 'You', today);
+  // Approved clients must tell EngageX Pay when their business changes
+  if (was.approved && fields.activity && fields.activity !== was.activity) {
+    const names = { none: 'nothing to disclose', disclose: 'regulated or high risk', prohibited: 'prohibited' };
+    c.reassess = { since: today, from: names[was.activity], to: names[c.activity] };
+    say(c, `Business activity changed to “${c.reassess.to}”: compliance must reassess`, 'You', today);
+  }
+  // USD added later goes through a bank review; our approval stands
+  if (!was.usd && c.needsUsd) {
+    Object.assign(c, { usdOff: false, bankDecision: 'PENDING', usdSince: today });
+    say(c, 'USD added: the bank reviews it after our approval', 'You', today);
+    enterStage(c, today);
+  }
   if (c.apiStatus === 'ACTION_REQUIRED') {
     if (had && !askedDocs(c).length) setApiStatus(c, 'REVIEWING', today);
   } else {
@@ -800,11 +859,11 @@ function sampleClient(s, emailFor) {
   return c;
 }
 
-return { calendarDays, addDays, businessDays, addBusinessDays, niceDate, plural, wrongDocs, missingDocs, wantsUsd, fixDays, rejectText, isApproved, askedDocs, docsToCheck, missingDetails, warnings, goLiveItems, stageOf, daysInStage, readyForReview, lastAction, describe, rank, headline, say, setApiStatus, setDocument, setTick, canMove, unfinished, finishAll, moveTo, bankCanRefuse, rejectByTeam, bankRefuses, setBankDecision, recordEmail, restrict, startOffboarding, syncDocuments, newClient, editClient, sampleClient };
+return { calendarDays, addDays, businessDays, addBusinessDays, niceDate, plural, wrongDocs, missingDocs, wantsUsd, fixDays, rejectText, isApproved, askedDocs, docsToCheck, missingDetails, warnings, usdPending, expiring, goLiveItems, stageOf, daysInStage, readyForReview, lastAction, describe, rank, headline, say, setApiStatus, setDocument, setTick, canMove, unfinished, finishAll, moveTo, bankCanRefuse, rejectByTeam, bankRefuses, setBankDecision, recordEmail, restrict, requestExpired, reassessed, startOffboarding, syncDocuments, newClient, editClient, sampleClient };
 })();
 M.emails = (() => {
 const { TODAY, INTERNAL } = M.settings;
-const { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails, docsToCheck } = M.rules;
+const { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails, docsToCheck, expiring } = M.rules;
 // Email wording, and the checks made before an email leaves the page. The n8n workflow repeats the checks.
 
 const KINDS = {
@@ -817,10 +876,13 @@ const KINDS = {
   update: 'General update',
   reviewer: 'Ask our reviewer for an update',
   escalate: 'Tell compliance',
+  reassess: 'Ask compliance to reassess',
+  renew: 'Renewal reminder',
   bankask: 'Ask the bank for an update',
   bankUsdOff: 'Bank said no: going on without USD',
   bankAnother: 'Bank said no: trying another bank',
-  bankStop: 'Bank said no: onboarding stopped',
+  stopped: 'Onboarding stopped',
+  withdrawn: 'Client withdrew',
 };
 
 const recipientOf = (c, kind) => INTERNAL[kind] || c.email;
@@ -843,6 +905,7 @@ function draft(c, kind, today = TODAY) {
   const approved = isApproved(c), byBank = approved && asked.some(d => d.askedBy === 'bank');
   const paused = byBank && stage === 'Live' ? ' Payments that depend on this bank are paused until the new copy has been reviewed. Your other payments are not affected.' : '';
   const details = missingDetails(c);
+  const soon = expiring(c, today)[0], expiringName = soon ? soon.doc.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase()) : 'document', expiringDate = soon ? niceDate(soon.date) : '[date]';
   const toSend = [...missingDocs(c).map(d => d.name), ...(c.ticks.terms ? [] : ['Your acceptance of the terms of service'])];
   const left = [...goLiveItems(c).filter(([k]) => !c.ticks[k]).map(([k]) => toDo(c, k)), 'Make your first payment'];
   const [subject, text] = {
@@ -864,7 +927,10 @@ function draft(c, kind, today = TODAY) {
     // The bank's reason is never given to the client
     bankUsdOff: () => ['An update on your USD account', `Our banking partner has finished its review and could not approve a USD account for you. Your account is still approved, and you can keep using the payouts that don’t need a USD account.${stage === 'Live' ? '' : `\n\nThis is what is left to go live:\n\n${bullets(left)}`}\n\nIf you have any questions, reply here and we will help.`],
     bankAnother: () => ['An update on your onboarding', 'The bank review is taking longer than planned, so we are now working with another banking partner. This usually takes 2 to 3 days. You don’t need to do anything right now. We will write to you as soon as there is a decision.'],
-    bankStop: () => ['An update on your onboarding', 'Thank you for your interest in working with us. After careful review, we are unable to continue your onboarding at this time.\n\nIf you have any questions, reply to this email.'],
+    withdrawn: () => ['Your onboarding is closed', 'Thank you for letting us know. We have closed your onboarding for now. If you change your mind, reply to this email and we will pick it up again.'],
+    renew: () => [`Your ${expiringName} expires soon`, `Our records show that your ${expiringName} expires on ${expiringDate}. Please send us an up-to-date copy before then, so your account keeps running smoothly.\n\nIf you have already renewed it, reply here with the new copy.`],
+    reassess: () => [`Reassessment needed: ${name}`, `${name} has told us its business activity changed from “${c.reassess?.from || 'what we approved'}” to “${c.reassess?.to || 'something new'}”.\n\nCan you reassess the account and tell me if anything needs to change?`],
+    stopped: () => ['An update on your onboarding', 'Thank you for your interest in working with us. After careful review, we are unable to continue your onboarding at this time.\n\nIf you have any questions, reply to this email.'],
     bankask: () => [`Review update needed: ${name}`, `${name} has been in your review since ${niceDate(c.visits.at(-1).from)}.\n\nDo you need anything from us? We would like to give them a date.`],
   }[kind]();
   const hello = INTERNAL[kind] ? 'Hello,' : !c.contact || c.contact === 'Sample contact' ? 'Hello there,' : `Hello ${safe(c.contact)},`;
@@ -1098,11 +1164,11 @@ function drawClient() {
   const emailKind = defaultKind(c), showEmail = i.stage !== 'Rejected' && !(i.action && KINDS[i.action.kind] && !INTERNAL[i.action.kind]);
   const bankOptions = c.usdOff ? ['REJECTED', 'PENDING', 'APPROVED'] : ['PENDING', 'APPROVED', 'REJECTED'];
   const notes = R.warnings(c).map(w => `<div class="${w.stop ? 'warnbox' : 'infobox'}"><b>${h(w.short)}.</b> ${h(w.text)}</div>`).join('');
-  const info = [['Owner', c.owner], ['Contact', c.contact], ['Email', c.email], ['Phone', c.phone], ['Website', c.website], ['Registration no.', c.registration], ['Monthly volume', c.volume], ['Currencies', c.currencies], ['Activity', ACTIVITIES[c.activity]], ['Owned by a company', c.companyOwner ? 'Yes' : 'No'], ['Needs USD', c.needsUsd ? 'Yes' : 'No'], ['Local payouts', c.localPayouts ? 'Yes' : 'No'], ['Uses the API', c.usesApi ? 'Yes' : 'No']];
+  const info = [['Owner', c.owner], ['Contact', c.contact], ['Email', c.email], ['Phone', c.phone], ['Website', c.website], ['Registration no.', c.registration], ['Monthly volume', c.volume], ['Currencies', c.currencies], ['Activity', ACTIVITIES[c.activity]], ['Owned by a company', c.companyOwner ? 'Yes' : 'No'], ['Registration expires', c.regExpiry ? R.niceDate(c.regExpiry) : ''], ['Owner ID expires', c.idExpiry ? R.niceDate(c.idExpiry) : ''], ['Needs USD', c.needsUsd ? 'Yes' : 'No'], ['Local payouts', c.localPayouts ? 'Yes' : 'No'], ['Uses the API', c.usesApi ? 'Yes' : 'No']];
   document.title = `${c.name} | Client onboarding demo`;
   $('#app').innerHTML = `<button class="text" data-home="1" style="justify-self:start">All clients</button>
     <div class="row"><div><h1 tabindex="-1">${h(c.name)}</h1><p class="soft" style="margin-top:6px">${h(c.type)} in ${h(c.country)}, ${h(c.risk)} risk. ${i.total === null ? 'Onboarding stopped.' : i.stage === 'Live' ? `First payment ${R.plural(i.total)} after we started.` : `${R.plural(i.total)} so far.`}</p></div><span class="who-on ${tone(i)}">${i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : 'Waiting on ' + i.waiting.toLowerCase()}</span></div>
-    ${i.stage === 'Rejected' ? '' : notes}
+    ${i.stage === 'Rejected' ? '' : notes}${c.reassess && i.stage !== 'Rejected' ? `<div class="infobox row"><span><b>Business activity changed.</b> EngageX Pay asks clients to tell them when their activity changes, so compliance reassesses the account.</span><button class="btn" data-reassessed="1">Reassessment done</button></div>` : ''}
     <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p><p class="small soft" style="margin-top:8px">${i.last ? `Last action: ${h(lastText(i))}` : ''}${i.last && i.due ? ' · ' : ''}${i.due ? (i.action ? 'Next step: due today' : dueText(i)) : ''}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
     <section class="card sec"><div class="row"><h2>Progress</h2><span class="soft small">Click a stage, or drag the current one, to move this client</span></div>${stepsHtml(c, i)}
       <div class="row" style="margin:18px 0 0;align-items:end"><div class="stat"><label class="f">API status<select id="api">${options(API_STATUSES, c.apiStatus, x => (x === 'INCOMPLETE' && !c.detailsDone ? 'Not created yet' : x))}</select></label>${c.needsUsd ? `<label class="f">Bank decision${c.usdOff ? ' (going on without USD)' : c.apiStatus === 'APPROVED' ? '' : ' (after our approval)'}<select id="bank" ${c.apiStatus === 'APPROVED' ? '' : 'disabled'}>${options(bankOptions, c.bankDecision)}</select></label>` : '<p class="soft" style="align-self:end;padding-bottom:9px">No USD needed, so the client doesn’t wait for a bank review</p>'}</div>${i.stage === 'Rejected' ? '' : '<button class="btn" data-step="Rejected">Reject client</button>'}</div></section>
@@ -1247,10 +1313,13 @@ function askReject(c, by) {
     <p class="soft small">This note stays in this dashboard. It is never put in an email.</p>
     <div class="end">${cancelButton('ask')}<button class="btn urgent" value="ok" id="rejectGo">${by === 'bank' ? 'Save the bank’s decision' : 'Reject client'}</button></div>`, (v, f) => {
     const who = f.get('by'), reason = f.get('reason'), more = String(f.get('more'));
-    if (who === 'team') return movable(c, () => R.rejectByTeam(c, reason, more), () => `${c.name} moved to Rejected`);
+    if (who === 'team') {
+      movable(c, () => R.rejectByTeam(c, reason, more), () => `${c.name} moved to Rejected`, true);
+      return openMail(c, reason === 'Client withdrew' ? 'withdrawn' : 'stopped'); // tell the client, without the reason
+    }
     const next = f.get('outcome');
     movable(c, () => R.bankRefuses(c, next, reason, more), () => ({ another: `${c.name} is now with another bank`, without: `${c.name} continues without USD`, stop: `${c.name} moved to Rejected` })[next], true);
-    openMail(c, { another: 'bankAnother', without: 'bankUsdOff', stop: 'bankStop' }[next]); // tell the client, without the reason
+    openMail(c, { another: 'bankAnother', without: 'bankUsdOff', stop: 'stopped' }[next]); // tell the client, without the reason
   });
 }
 
@@ -1342,16 +1411,16 @@ let editingId = null;
 function openEdit(c) {
   editingId = c?.id || null;
   const v = c || { type: 'LLC', risk: 'standard', owner: 'Farhan', needsUsd: true, localPayouts: false, activity: 'none' };
-  const field = (k, label, required, type = 'text', extra = '') => `<label class="f">${label}${required ? '' : ' (optional for now)'}<input name="${k}" type="${type}" value="${h(v[k])}" maxlength="120" ${required ? 'required' : ''} ${extra}></label>`;
+  const field = (k, label, required, type = 'text', extra = '') => `<label class="f">${label}${required ? '' : type === 'date' ? ' (optional)' : ' (optional for now)'}<input name="${k}" type="${type}" value="${h(v[k])}" maxlength="120" ${required ? 'required' : ''} ${extra}></label>`;
   const pick = (k, label, pairs) => `<label class="f">${label}<select name="${k}">${pairs.map(([value, text]) => `<option value="${value}" ${v[k] === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
   const tick = (k, label) => `<label class="tick"><input type="checkbox" name="${k}" ${v[k] ? 'checked' : ''}>${label}</label>`;
   const same = list => list.map(x => [x, x[0].toUpperCase() + x.slice(1)]);
   $('#editForm').innerHTML = `<h2 id="et">${c ? 'Edit client' : 'Add client'}</h2>
     <p class="soft">Use made-up details only.</p>
-    <div class="grid">${field('name', 'Legal name', 1)}${field('country', 'Country of registration', 1, 'text', 'list="countries" autocomplete="off"')}${c ? '' : pick('type', 'Business type', TYPES.map(x => [x, x]))}${pick('risk', 'Risk level', same(Object.keys(REVIEW_LIMITS)))}${field('contact', 'Contact name', 1)}${field('email', 'Contact email', 1, 'email')}${field('owner', 'Owner on our team', 1)}${field('phone', 'Phone')}${field('website', 'Website')}${field('registration', 'Registration number')}${field('volume', 'Expected monthly volume')}${field('currencies', 'Currencies')}</div>
+    <div class="grid">${field('name', 'Legal name', 1)}${field('country', 'Country of registration', 1, 'text', 'list="countries" autocomplete="off"')}${c ? '' : pick('type', 'Business type', TYPES.map(x => [x, x]))}${pick('risk', 'Risk level', same(Object.keys(REVIEW_LIMITS)))}${field('contact', 'Contact name', 1)}${field('email', 'Contact email', 1, 'email')}${field('owner', 'Owner on our team', 1)}${field('phone', 'Phone')}${field('website', 'Website')}${field('registration', 'Registration number')}${field('volume', 'Expected monthly volume')}${field('currencies', 'Currencies')}${c ? field('regExpiry', 'Registration document expires', 0, 'date') + field('idExpiry', 'An owner’s ID expires', 0, 'date') : ''}</div>
     <p class="small soft" style="margin-top:-6px">Phone, website and registration number are needed before the client can leave Company details.</p>
     ${pick('activity', 'Business activity', Object.entries(ACTIVITIES))}<p class="small soft" id="activityHelp" style="margin-top:-8px">${ACTIVITY_HELP[v.activity]}</p>
-    <div class="grid">${c ? '' : tick('needsUsd', 'Needs USD (adds a bank review)')}${tick('localPayouts', 'Needs local payouts')}${tick('usesApi', 'Uses the API')}${tick('companyOwner', 'Another company owns part of it')}</div>
+    <div class="grid">${c?.needsUsd ? '' : tick('needsUsd', c ? 'Add USD (the bank reviews it after our approval)' : 'Needs USD (adds a bank review)')}${tick('localPayouts', 'Needs local payouts')}${tick('usesApi', 'Uses the API')}${tick('companyOwner', 'Another company owns part of it')}</div>
     <p class="soft small">The document list follows the business type, country, ownership and activity. Country checks use EngageX Pay’s coverage page from ${COVERAGE_DATE}.</p>
     <div class="end">${cancelButton('edit')}<button class="btn go">${c ? 'Save' : 'Add client'}</button></div>`;
   $('#edit').showModal();
@@ -1402,6 +1471,8 @@ document.addEventListener('click', e => {
   else if (d.act === 'open') { if (current !== c.id) openClient(c.id); else focus('.doc .Wrong, .doc select'); }
   else if (d.act === 'review') startMove(c.id, 'Compliance review');
   else if (d.act === 'restrict') movable(c, () => R.restrict(c), () => `${c.name} is restricted`);
+  else if (d.act === 'expired') { movable(c, () => R.requestExpired(c), () => 'The expired document is now a request', true); openMail(c, 'fix'); }
+  else if (d.reassessed) { change(c, () => R.reassessed(c)); toast('Reassessment recorded'); }
   else if (d.act === 'offboard') { change(c, () => R.startOffboarding(c)); toast('Added to history'); }
   else if (d.act) openMail(c, d.act);
   else if (d.cancel) { pendingDoc = null; draw(); focus('#d' + d.cancel); }

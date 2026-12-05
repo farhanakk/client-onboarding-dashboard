@@ -147,11 +147,11 @@ function drawClient() {
   const emailKind = defaultKind(c), showEmail = i.stage !== 'Rejected' && !(i.action && KINDS[i.action.kind] && !INTERNAL[i.action.kind]);
   const bankOptions = c.usdOff ? ['REJECTED', 'PENDING', 'APPROVED'] : ['PENDING', 'APPROVED', 'REJECTED'];
   const notes = R.warnings(c).map(w => `<div class="${w.stop ? 'warnbox' : 'infobox'}"><b>${h(w.short)}.</b> ${h(w.text)}</div>`).join('');
-  const info = [['Owner', c.owner], ['Contact', c.contact], ['Email', c.email], ['Phone', c.phone], ['Website', c.website], ['Registration no.', c.registration], ['Monthly volume', c.volume], ['Currencies', c.currencies], ['Activity', ACTIVITIES[c.activity]], ['Owned by a company', c.companyOwner ? 'Yes' : 'No'], ['Needs USD', c.needsUsd ? 'Yes' : 'No'], ['Local payouts', c.localPayouts ? 'Yes' : 'No'], ['Uses the API', c.usesApi ? 'Yes' : 'No']];
+  const info = [['Owner', c.owner], ['Contact', c.contact], ['Email', c.email], ['Phone', c.phone], ['Website', c.website], ['Registration no.', c.registration], ['Monthly volume', c.volume], ['Currencies', c.currencies], ['Activity', ACTIVITIES[c.activity]], ['Owned by a company', c.companyOwner ? 'Yes' : 'No'], ['Registration expires', c.regExpiry ? R.niceDate(c.regExpiry) : ''], ['Owner ID expires', c.idExpiry ? R.niceDate(c.idExpiry) : ''], ['Needs USD', c.needsUsd ? 'Yes' : 'No'], ['Local payouts', c.localPayouts ? 'Yes' : 'No'], ['Uses the API', c.usesApi ? 'Yes' : 'No']];
   document.title = `${c.name} | Client onboarding demo`;
   $('#app').innerHTML = `<button class="text" data-home="1" style="justify-self:start">All clients</button>
     <div class="row"><div><h1 tabindex="-1">${h(c.name)}</h1><p class="soft" style="margin-top:6px">${h(c.type)} in ${h(c.country)}, ${h(c.risk)} risk. ${i.total === null ? 'Onboarding stopped.' : i.stage === 'Live' ? `First payment ${R.plural(i.total)} after we started.` : `${R.plural(i.total)} so far.`}</p></div><span class="who-on ${tone(i)}">${i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : 'Waiting on ' + i.waiting.toLowerCase()}</span></div>
-    ${i.stage === 'Rejected' ? '' : notes}
+    ${i.stage === 'Rejected' ? '' : notes}${c.reassess && i.stage !== 'Rejected' ? `<div class="infobox row"><span><b>Business activity changed.</b> EngageX Pay asks clients to tell them when their activity changes, so compliance reassesses the account.</span><button class="btn" data-reassessed="1">Reassessment done</button></div>` : ''}
     <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p><p class="small soft" style="margin-top:8px">${i.last ? `Last action: ${h(lastText(i))}` : ''}${i.last && i.due ? ' · ' : ''}${i.due ? (i.action ? 'Next step: due today' : dueText(i)) : ''}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
     <section class="card sec"><div class="row"><h2>Progress</h2><span class="soft small">Click a stage, or drag the current one, to move this client</span></div>${stepsHtml(c, i)}
       <div class="row" style="margin:18px 0 0;align-items:end"><div class="stat"><label class="f">API status<select id="api">${options(API_STATUSES, c.apiStatus, x => (x === 'INCOMPLETE' && !c.detailsDone ? 'Not created yet' : x))}</select></label>${c.needsUsd ? `<label class="f">Bank decision${c.usdOff ? ' (going on without USD)' : c.apiStatus === 'APPROVED' ? '' : ' (after our approval)'}<select id="bank" ${c.apiStatus === 'APPROVED' ? '' : 'disabled'}>${options(bankOptions, c.bankDecision)}</select></label>` : '<p class="soft" style="align-self:end;padding-bottom:9px">No USD needed, so the client doesn’t wait for a bank review</p>'}</div>${i.stage === 'Rejected' ? '' : '<button class="btn" data-step="Rejected">Reject client</button>'}</div></section>
@@ -296,10 +296,13 @@ function askReject(c, by) {
     <p class="soft small">This note stays in this dashboard. It is never put in an email.</p>
     <div class="end">${cancelButton('ask')}<button class="btn urgent" value="ok" id="rejectGo">${by === 'bank' ? 'Save the bank’s decision' : 'Reject client'}</button></div>`, (v, f) => {
     const who = f.get('by'), reason = f.get('reason'), more = String(f.get('more'));
-    if (who === 'team') return movable(c, () => R.rejectByTeam(c, reason, more), () => `${c.name} moved to Rejected`);
+    if (who === 'team') {
+      movable(c, () => R.rejectByTeam(c, reason, more), () => `${c.name} moved to Rejected`, true);
+      return openMail(c, reason === 'Client withdrew' ? 'withdrawn' : 'stopped'); // tell the client, without the reason
+    }
     const next = f.get('outcome');
     movable(c, () => R.bankRefuses(c, next, reason, more), () => ({ another: `${c.name} is now with another bank`, without: `${c.name} continues without USD`, stop: `${c.name} moved to Rejected` })[next], true);
-    openMail(c, { another: 'bankAnother', without: 'bankUsdOff', stop: 'bankStop' }[next]); // tell the client, without the reason
+    openMail(c, { another: 'bankAnother', without: 'bankUsdOff', stop: 'stopped' }[next]); // tell the client, without the reason
   });
 }
 
@@ -391,16 +394,16 @@ let editingId = null;
 function openEdit(c) {
   editingId = c?.id || null;
   const v = c || { type: 'LLC', risk: 'standard', owner: 'Farhan', needsUsd: true, localPayouts: false, activity: 'none' };
-  const field = (k, label, required, type = 'text', extra = '') => `<label class="f">${label}${required ? '' : ' (optional for now)'}<input name="${k}" type="${type}" value="${h(v[k])}" maxlength="120" ${required ? 'required' : ''} ${extra}></label>`;
+  const field = (k, label, required, type = 'text', extra = '') => `<label class="f">${label}${required ? '' : type === 'date' ? ' (optional)' : ' (optional for now)'}<input name="${k}" type="${type}" value="${h(v[k])}" maxlength="120" ${required ? 'required' : ''} ${extra}></label>`;
   const pick = (k, label, pairs) => `<label class="f">${label}<select name="${k}">${pairs.map(([value, text]) => `<option value="${value}" ${v[k] === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
   const tick = (k, label) => `<label class="tick"><input type="checkbox" name="${k}" ${v[k] ? 'checked' : ''}>${label}</label>`;
   const same = list => list.map(x => [x, x[0].toUpperCase() + x.slice(1)]);
   $('#editForm').innerHTML = `<h2 id="et">${c ? 'Edit client' : 'Add client'}</h2>
     <p class="soft">Use made-up details only.</p>
-    <div class="grid">${field('name', 'Legal name', 1)}${field('country', 'Country of registration', 1, 'text', 'list="countries" autocomplete="off"')}${c ? '' : pick('type', 'Business type', TYPES.map(x => [x, x]))}${pick('risk', 'Risk level', same(Object.keys(REVIEW_LIMITS)))}${field('contact', 'Contact name', 1)}${field('email', 'Contact email', 1, 'email')}${field('owner', 'Owner on our team', 1)}${field('phone', 'Phone')}${field('website', 'Website')}${field('registration', 'Registration number')}${field('volume', 'Expected monthly volume')}${field('currencies', 'Currencies')}</div>
+    <div class="grid">${field('name', 'Legal name', 1)}${field('country', 'Country of registration', 1, 'text', 'list="countries" autocomplete="off"')}${c ? '' : pick('type', 'Business type', TYPES.map(x => [x, x]))}${pick('risk', 'Risk level', same(Object.keys(REVIEW_LIMITS)))}${field('contact', 'Contact name', 1)}${field('email', 'Contact email', 1, 'email')}${field('owner', 'Owner on our team', 1)}${field('phone', 'Phone')}${field('website', 'Website')}${field('registration', 'Registration number')}${field('volume', 'Expected monthly volume')}${field('currencies', 'Currencies')}${c ? field('regExpiry', 'Registration document expires', 0, 'date') + field('idExpiry', 'An owner’s ID expires', 0, 'date') : ''}</div>
     <p class="small soft" style="margin-top:-6px">Phone, website and registration number are needed before the client can leave Company details.</p>
     ${pick('activity', 'Business activity', Object.entries(ACTIVITIES))}<p class="small soft" id="activityHelp" style="margin-top:-8px">${ACTIVITY_HELP[v.activity]}</p>
-    <div class="grid">${c ? '' : tick('needsUsd', 'Needs USD (adds a bank review)')}${tick('localPayouts', 'Needs local payouts')}${tick('usesApi', 'Uses the API')}${tick('companyOwner', 'Another company owns part of it')}</div>
+    <div class="grid">${c?.needsUsd ? '' : tick('needsUsd', c ? 'Add USD (the bank reviews it after our approval)' : 'Needs USD (adds a bank review)')}${tick('localPayouts', 'Needs local payouts')}${tick('usesApi', 'Uses the API')}${tick('companyOwner', 'Another company owns part of it')}</div>
     <p class="soft small">The document list follows the business type, country, ownership and activity. Country checks use EngageX Pay’s coverage page from ${COVERAGE_DATE}.</p>
     <div class="end">${cancelButton('edit')}<button class="btn go">${c ? 'Save' : 'Add client'}</button></div>`;
   $('#edit').showModal();
@@ -451,6 +454,8 @@ document.addEventListener('click', e => {
   else if (d.act === 'open') { if (current !== c.id) openClient(c.id); else focus('.doc .Wrong, .doc select'); }
   else if (d.act === 'review') startMove(c.id, 'Compliance review');
   else if (d.act === 'restrict') movable(c, () => R.restrict(c), () => `${c.name} is restricted`);
+  else if (d.act === 'expired') { movable(c, () => R.requestExpired(c), () => 'The expired document is now a request', true); openMail(c, 'fix'); }
+  else if (d.reassessed) { change(c, () => R.reassessed(c)); toast('Reassessment recorded'); }
   else if (d.act === 'offboard') { change(c, () => R.startOffboarding(c)); toast('Added to history'); }
   else if (d.act) openMail(c, d.act);
   else if (d.cancel) { pendingDoc = null; draw(); focus('#d' + d.cancel); }
