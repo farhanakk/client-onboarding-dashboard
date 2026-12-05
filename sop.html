@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the client onboarding demo works</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%23c8a96a' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root { --ink: #fff; --soft: #ffffffb3; --line: #ffffff26; --gold: #c8a96a; --bg: #000; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Instrument Sans", Arial, sans-serif; }
+main { max-width: 900px; margin: auto; padding: 40px 24px 48px; }
+h1 { font: 500 38px/1.15 "Playfair Display", Georgia, serif; letter-spacing: -.03em; margin: 0 0 8px; }
+h2 { font-size: 15px; font-weight: 600; margin: 26px 0 8px; color: var(--gold); text-transform: uppercase; letter-spacing: .06em; }
+p, ol, ul { margin: 0 0 8px; } ol, ul { padding-left: 20px; } li { margin-bottom: 4px; }
+a { color: var(--gold); }
+.lead { color: var(--soft); font-size: 16px; max-width: 70ch; }
+.go { display: inline-block; margin: 14px 0 4px; padding: 10px 20px; border-radius: 44px; background: var(--gold); color: #000; text-decoration: none; font-weight: 500; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--soft); font-weight: 500; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
+.small { font-size: 13px; color: var(--soft); }
+footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } th:nth-child(3), td:nth-child(3) { display: none; } }
+@media print {
+  @page { size: A4; margin: 12mm 13mm; }
+  :root { --ink: #111; --soft: #555; --line: #ddd; --gold: #7a5d1f; --bg: #fff; }
+  body { font-size: 10.6px; line-height: 1.38; }
+  main { padding: 0; max-width: none; }
+  h1 { font-size: 25px; margin-bottom: 4px; } h2 { font-size: 10.6px; margin: 11px 0 4px; }
+  .lead { font-size: 11.5px; } .go { display: none; } table { font-size: 10px; } th, td { padding: 3px 8px 3px 0; }
+  li { margin-bottom: 1px; } p, ol, ul { margin-bottom: 4px; } .small { font-size: 9.5px; } footer { margin-top: 10px; padding-top: 6px; }
+  .print-link { display: inline !important; }
+}
+.print-link { display: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Client onboarding: how it works</h1>
+<p class="lead">One screen that shows every business client from company details to first payment: where they are, who we are waiting on, and the one thing to do next. The rules follow EngageX Pay’s public documentation. All clients are made up.</p>
+<a class="go" href="./">Open the dashboard</a>
+<p class="print-link">Open it: farhanakk.github.io/client-onboarding-dashboard</p>
+
+<h2>The stages</h2>
+<table>
+<thead><tr><th>Stage</th><th>Who acts</th><th>Time limit</th><th>Moves on when</th></tr></thead>
+<tbody>
+<tr><td>Company details</td><td>Client</td><td>3 business days*</td><td>Phone, website and registration number are in</td></tr>
+<tr><td>Documents</td><td>Client</td><td>5 business days*</td><td>Every document is in and the terms are accepted</td></tr>
+<tr><td>Compliance review</td><td>Our team</td><td>1, 2, 4 or 5 business days by risk, plus 1 for each request for information</td><td>Our team approves</td></tr>
+<tr><td>Fix needed</td><td>Client</td><td>14 calendar days to reply (7 for high risk)</td><td>The correct document arrives</td></tr>
+<tr><td>Bank review</td><td>Bank</td><td>Usually 2 to 3 days. Only for clients who need USD</td><td>The bank approves</td></tr>
+<tr><td>Going live</td><td>Client</td><td>5 business days*</td><td>The first payment is made</td></tr>
+</tbody>
+</table>
+<p class="small">* Our suggestion. Every other limit comes from EngageX Pay’s compliance service levels and USD guide.</p>
+
+<div class="two">
+<div>
+<h2>Every day</h2>
+<ol>
+<li>Open <b>Needs action</b>. The most urgent client is at the top.</li>
+<li>Press the button in <b>Next action</b>. It is always one step: send a reminder, ask the reviewer, ask the bank, or check a document.</li>
+<li>Read the email that opens, change it if you want, and send it. It is saved in the client’s history.</li>
+<li>Red means past a limit, a wrong document, or an urgent step.</li>
+</ol>
+<h2>When something goes wrong</h2>
+<ul>
+<li><b>A document is wrong:</b> mark it Wrong and say why. The client moves to Fix needed and the email to them is ready.</li>
+<li><b>No reply:</b> reminder on day 7, final warning on day 12, then tell compliance. Restrict the account on day 15, start an offboarding review on day 30. High risk: days 3, 5, 8 and 30.</li>
+<li><b>The bank asks a live client for something:</b> the client stays approved and Live. Only payments through that bank pause. Our team checks the new copy before the request closes.</li>
+<li><b>The bank says no:</b> our approval stands. Continue without USD, try another bank, or stop.</li>
+<li><b>Risky business or country:</b> a red notice appears from EngageX Pay’s high-risk list and country coverage. A person still decides.</li>
+</ul>
+</div>
+<div>
+<h2>Try it in two minutes</h2>
+<ol>
+<li>Open the dashboard and press <b>Send final warning</b> on Sample Payroll LLC. Read the email, then send it.</li>
+<li>Open <b>Sample Software LLC</b>. Set Proof of address to Wrong, type “It is more than 90 days old”, and press Save and write email.</li>
+<li>Switch to <b>Board</b> and drag Sample Logistics Ltd to Going live. Press Undo.</li>
+<li>Open <b>Sample Booking GmbH</b> to see a live client the bank has asked for a new document.</li>
+<li><b>Reset demo</b> at the top brings everything back.</li>
+</ol>
+<p class="small">Emails are simulated unless you have the passcode. With it, a real demo copy goes to the address you type, never to the made-up client.</p>
+<h2>What it is and isn’t</h2>
+<ul>
+<li>It tracks whether each document is right. Files are not stored.</li>
+<li>Your changes stay in your own browser. Nobody else sees them.</li>
+<li>Based on EngageX Pay’s public guides, which describe onboarding through the API. Internal steps that aren’t published may differ.</li>
+</ul>
+</div>
+</div>
+<footer class="small">Independent concept by Farhan Abdul Khader. Made-up clients. Not an EngageX Pay product. Sources: doc.engagexpay.com, read on 5 December 2026.</footer>
+</main>
+</body>
+</html>

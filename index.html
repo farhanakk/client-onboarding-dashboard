@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client onboarding demo</title>
+<meta name="description" content="A demo dashboard for tracking business clients from company details to first payment. Independent concept with made-up clients.">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%23c8a96a' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="demo"><div class="in row"><span>Demo with made-up clients. Today is set to 7 Dec 2026. Your changes stay in this browser.</span><span class="row"><a href="sop.html">How it works</a><button class="text" data-reset="1">Reset demo</button></span></div></div>
+<main class="in" id="app"><noscript>This demo needs JavaScript.</noscript></main>
+<footer class="in">Independent concept by Farhan Abdul Khader. Made-up clients. Not an EngageX Pay product.</footer>
+<dialog id="mail" aria-labelledby="mt"><form method="dialog" id="mailForm" novalidate></form></dialog>
+<dialog id="edit" aria-labelledby="et"><form method="dialog" id="editForm"></form></dialog>
+<dialog id="ask" aria-labelledby="at"><form method="dialog" id="askForm"></form></dialog>
+<div id="toast" role="status"></div>
+<datalist id="reasons"></datalist>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
