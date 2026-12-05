@@ -33,7 +33,7 @@ Plain HTML, CSS and JavaScript modules. No framework, no build step, no server. 
 | `js/emails.js` | Email wording and the checks before sending |
 | `js/app.js` | Screens only. It never decides anything itself |
 | `n8n/*.js` | The send step's code. `scripts/build-workflow.mjs` puts it into `n8n/send-email.json` |
-| `tests/` | `npm test`. Pushing to `main` runs them and publishes only if they pass |
+| `tests/` | `npm test`. GitHub runs them on every push; run them before pushing, because Pages publishes `main` directly |
 
 Day counts, "late", the next action and the problem text are never saved: `describe()` works them out each time. Every change goes through a function in `rules.js`, and the screens and tests use the same functions.
 
