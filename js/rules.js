@@ -16,6 +16,15 @@ export function businessDays(from, to = TODAY) {
   }
   return n;
 }
+// The date n business days after `from`
+export function addBusinessDays(from, n) {
+  const d = at(from);
+  while (n > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() % 6) n--;
+  }
+  return d.toISOString().slice(0, 10);
+}
 export const niceDate = s => at(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const plural = (n, word = 'day') => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -82,30 +91,34 @@ function nextAction(c, s, used, limit, late, today) {
     const day = calendarDays(c.fixStarted, today), when = fixDays(c);
     const sent = c.emails.filter(m => counts(m) && m.round === c.fixRound);
     if (day >= when.offboard) return c.offboardOn ? { label: 'Offboarding review started' } : { kind: 'offboard', button: 'Start offboarding review' };
-    if (day >= when.restrict) return c.restrictedOn ? { label: 'Restricted until fixed' } : { kind: 'restrict', button: 'Restrict account' };
+    if (day >= when.restrict) return c.restrictedOn ? { label: 'Restricted until fixed', due: addDays(c.fixStarted, when.offboard) } : { kind: 'restrict', button: 'Restrict account' };
     const kind = day >= when.final ? 'final' : day >= when.remind ? 'remind' : 'fix';
     // A document marked wrong after the last email hasn't been asked for yet
     const everyoneAsked = asked.every(d => sent.some(m => m.docs?.includes(d.name)));
     if (!sent.some(m => m.kind === kind) || !everyoneAsked) return { kind, button: { fix: 'Ask for correct one', remind: 'Send reminder', final: 'Send final warning' }[kind] };
     if (kind === 'final' && !sent.some(m => m.kind === 'escalate')) return { kind: 'escalate', button: 'Tell compliance' };
-    return { label: 'Waiting for reply' };
+    const nextDay = [when.remind, when.final, when.restrict, when.offboard].find(t => t > day);
+    return { label: 'Waiting for reply', due: addDays(c.fixStarted, nextDay) };
   }
 
   if (readyForReview(c)) return { kind: 'review', button: 'Start compliance review' };
 
   const visit = c.visits.at(-1);
   const askedToday = kind => c.emails.some(m => counts(m) && m.kind === kind && m.date === today);
-  if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today' } : { kind: 'reviewer', button: 'Ask reviewer for update' };
-  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today' } : { kind: 'bankask', button: 'Ask bank for update' };
+  const tomorrow = addBusinessDays(today, 1);
+  if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today', due: tomorrow } : { kind: 'reviewer', button: 'Ask reviewer for update' };
+  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
   if (late) {
     const last = c.emails.filter(m => counts(m) && !INTERNAL[m.kind] && m.kind !== 'update' && m.date >= visit.from).map(m => m.date).sort().at(-1);
-    if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply' };
+    if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply', due: addBusinessDays(last, REPLY_DAYS), chased: last };
     return { kind: { 'Company details': 'details', 'Documents': 'missing', 'Going live': 'golive' }[s], button: 'Send reminder' };
   }
-  return { label: s === 'Live' ? 'Live' : 'On track' };
+  if (s === 'Live' || limit === null) return { label: s === 'Live' ? 'Live' : 'On track' };
+  // On track: the next step falls due when the stage reaches its limit (review) or passes it (the rest)
+  return { label: 'On track', due: s === 'Compliance review' ? addBusinessDays(today, limit - used) : addBusinessDays(today, limit - used + 1) };
 }
 
-function problemOf(c, s, used, limit, late) {
+function problemOf(c, s, used, limit, late, chased) {
   if (s === 'Rejected') return `${c.rejected?.by === 'bank' ? 'The bank' : 'Our team'} said no${c.rejected ? ': ' + rejectText(c.rejected) : ''}`;
   const stop = warnings(c).find(w => w.stop);
   if (stop) return stop.short;
@@ -115,12 +128,18 @@ function problemOf(c, s, used, limit, late) {
     return check.length ? `New copy to check: ${check.map(d => d.name).join(', ')}` : 'Document not chosen yet';
   }
   const missing = s === 'Company details' ? 0 : missingDocs(c).length;
-  if (late) return `${plural(used - limit)} past the limit`;
+  if (late) return `${plural(used - limit)} past the limit${chased ? '. Reminder already sent' : ''}`;
   if (s === 'Compliance review' && used === limit) return 'Review is due today';
   if (s === 'Company details' && missingDetails(c).length) return 'Still needed: ' + missingDetails(c).join(', ').toLowerCase();
   if (missing) return `${plural(missing, 'document')} missing`;
   if (readyForReview(c)) return 'Everything is in';
   return s === 'Documents' && !c.ticks.terms ? 'Terms not accepted yet' : '';
+}
+
+// The newest thing someone did, leaving out lines the system adds as a side effect
+export function lastAction(c) {
+  const e = [...c.history].reverse().find(x => x.by !== 'System' || /^(Moved to|Client added)/.test(x.text));
+  return e ? { date: e.date, text: e.text.replace(/^Email (sent|simulated): /, (m, how) => (how === 'sent' ? 'Sent: ' : 'Simulated: ')) } : null;
 }
 
 // Everything the screens show about a client that isn't saved
@@ -151,7 +170,9 @@ export function describe(c, today = TODAY) {
     urgent: ['final', 'escalate', 'restrict', 'offboard'].includes(next.kind),
     request: stage !== 'Rejected' && c.fixStarted ? { day: calendarDays(c.fixStarted, today), reply: fixDays(c).reply, byBank: isApproved(c) && [...asked, ...docsToCheck(c)].some(d => d.askedBy === 'bank') } : null,
     restricted: stage !== 'Rejected' && !!c.restrictedOn,
-    problem: problemOf(c, stage, used, limit, late),
+    problem: problemOf(c, stage, used, limit, late, next.chased),
+    due: next.kind ? today : next.due || null, // when the next step falls due
+    last: lastAction(c),
     total: stage === 'Rejected' ? null : businessDays(c.visits[0].from, c.firstPayment || today),
   };
 }
@@ -420,9 +441,11 @@ export function sampleClient(s, emailFor) {
   const have = visits.length > 2 ? c.docs.length : received || 0;
   c.docs.forEach((d, i) => { if (i < have) d.status = approved ? 'Accepted' : 'Received'; });
   if (wrong) Object.assign(c.docs.find(d => d.name === wrong[0]), { status: 'Wrong', reason: wrong[1], askedBy });
+  const wrongLine = wrong && { date: c.fixStarted || visits.at(-1)[1], text: `${wrong[0]} marked wrong: ${wrong[1]}${askedBy === 'bank' ? ' (the bank asked)' : ''}`, by: c.owner };
   if (c.fixStarted) c.fixRound = 1;
   c.ticks = { terms: visits.length > 2, agreement: visits.length > 1, testing: approved, keys: live, usdAccount: live, topUp: live };
   c.history = visits.map(([stage, date]) => ({ date, text: stage === 'Company details' ? 'Client added' : 'Moved to ' + stage, by: 'System' }));
+  if (wrongLine) c.history.push(wrongLine);
   emails.forEach(([kind, date]) => {
     const e = emailFor(c, kind);
     recordEmail(c, { kind, ...e, state: 'sent', by: c.owner }, date);

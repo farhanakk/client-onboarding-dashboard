@@ -116,6 +116,8 @@ th:first-child, td:first-child { padding-left: 20px; } td:last-child { padding-r
 .next.act { border-color: var(--gold); } .next.urgent-box { border-color: var(--red); }
 .warnbox { border: 1px solid var(--red); padding: 14px 22px; }
 .infobox { border: 1px solid var(--line2); padding: 14px 22px; color: var(--soft); } .infobox b { color: var(--ink); }
+.due { display: block; margin-top: 4px; color: var(--soft); font-size: 13px; }
+.list td[data-l="Last action"] { min-width: 130px; color: var(--soft); }
 .flag { display: block; margin-top: 4px; font-size: 13px; color: var(--bank); }
 .steps { display: flex; overflow-x: auto; padding: 6px 2px 4px; }
 .steps li { flex: 1 0 118px; position: relative; text-align: center; }
@@ -346,6 +348,15 @@ function businessDays(from, to = TODAY) {
   }
   return n;
 }
+// The date n business days after `from`
+function addBusinessDays(from, n) {
+  const d = at(from);
+  while (n > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (d.getUTCDay() % 6) n--;
+  }
+  return d.toISOString().slice(0, 10);
+}
 const niceDate = s => at(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const plural = (n, word = 'day') => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -412,30 +423,34 @@ function nextAction(c, s, used, limit, late, today) {
     const day = calendarDays(c.fixStarted, today), when = fixDays(c);
     const sent = c.emails.filter(m => counts(m) && m.round === c.fixRound);
     if (day >= when.offboard) return c.offboardOn ? { label: 'Offboarding review started' } : { kind: 'offboard', button: 'Start offboarding review' };
-    if (day >= when.restrict) return c.restrictedOn ? { label: 'Restricted until fixed' } : { kind: 'restrict', button: 'Restrict account' };
+    if (day >= when.restrict) return c.restrictedOn ? { label: 'Restricted until fixed', due: addDays(c.fixStarted, when.offboard) } : { kind: 'restrict', button: 'Restrict account' };
     const kind = day >= when.final ? 'final' : day >= when.remind ? 'remind' : 'fix';
     // A document marked wrong after the last email hasn't been asked for yet
     const everyoneAsked = asked.every(d => sent.some(m => m.docs?.includes(d.name)));
     if (!sent.some(m => m.kind === kind) || !everyoneAsked) return { kind, button: { fix: 'Ask for correct one', remind: 'Send reminder', final: 'Send final warning' }[kind] };
     if (kind === 'final' && !sent.some(m => m.kind === 'escalate')) return { kind: 'escalate', button: 'Tell compliance' };
-    return { label: 'Waiting for reply' };
+    const nextDay = [when.remind, when.final, when.restrict, when.offboard].find(t => t > day);
+    return { label: 'Waiting for reply', due: addDays(c.fixStarted, nextDay) };
   }
 
   if (readyForReview(c)) return { kind: 'review', button: 'Start compliance review' };
 
   const visit = c.visits.at(-1);
   const askedToday = kind => c.emails.some(m => counts(m) && m.kind === kind && m.date === today);
-  if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today' } : { kind: 'reviewer', button: 'Ask reviewer for update' };
-  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today' } : { kind: 'bankask', button: 'Ask bank for update' };
+  const tomorrow = addBusinessDays(today, 1);
+  if (s === 'Compliance review' && used >= limit) return askedToday('reviewer') ? { label: 'Asked today', due: tomorrow } : { kind: 'reviewer', button: 'Ask reviewer for update' };
+  if (s === 'Bank review' && late) return askedToday('bankask') ? { label: 'Asked today', due: tomorrow } : { kind: 'bankask', button: 'Ask bank for update' };
   if (late) {
     const last = c.emails.filter(m => counts(m) && !INTERNAL[m.kind] && m.kind !== 'update' && m.date >= visit.from).map(m => m.date).sort().at(-1);
-    if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply' };
+    if (last && businessDays(last, today) < REPLY_DAYS) return { label: 'Waiting for reply', due: addBusinessDays(last, REPLY_DAYS), chased: last };
     return { kind: { 'Company details': 'details', 'Documents': 'missing', 'Going live': 'golive' }[s], button: 'Send reminder' };
   }
-  return { label: s === 'Live' ? 'Live' : 'On track' };
+  if (s === 'Live' || limit === null) return { label: s === 'Live' ? 'Live' : 'On track' };
+  // On track: the next step falls due when the stage reaches its limit (review) or passes it (the rest)
+  return { label: 'On track', due: s === 'Compliance review' ? addBusinessDays(today, limit - used) : addBusinessDays(today, limit - used + 1) };
 }
 
-function problemOf(c, s, used, limit, late) {
+function problemOf(c, s, used, limit, late, chased) {
   if (s === 'Rejected') return `${c.rejected?.by === 'bank' ? 'The bank' : 'Our team'} said no${c.rejected ? ': ' + rejectText(c.rejected) : ''}`;
   const stop = warnings(c).find(w => w.stop);
   if (stop) return stop.short;
@@ -445,12 +460,18 @@ function problemOf(c, s, used, limit, late) {
     return check.length ? `New copy to check: ${check.map(d => d.name).join(', ')}` : 'Document not chosen yet';
   }
   const missing = s === 'Company details' ? 0 : missingDocs(c).length;
-  if (late) return `${plural(used - limit)} past the limit`;
+  if (late) return `${plural(used - limit)} past the limit${chased ? '. Reminder already sent' : ''}`;
   if (s === 'Compliance review' && used === limit) return 'Review is due today';
   if (s === 'Company details' && missingDetails(c).length) return 'Still needed: ' + missingDetails(c).join(', ').toLowerCase();
   if (missing) return `${plural(missing, 'document')} missing`;
   if (readyForReview(c)) return 'Everything is in';
   return s === 'Documents' && !c.ticks.terms ? 'Terms not accepted yet' : '';
+}
+
+// The newest thing someone did, leaving out lines the system adds as a side effect
+function lastAction(c) {
+  const e = [...c.history].reverse().find(x => x.by !== 'System' || /^(Moved to|Client added)/.test(x.text));
+  return e ? { date: e.date, text: e.text.replace(/^Email (sent|simulated): /, (m, how) => (how === 'sent' ? 'Sent: ' : 'Simulated: ')) } : null;
 }
 
 // Everything the screens show about a client that isn't saved
@@ -481,7 +502,9 @@ function describe(c, today = TODAY) {
     urgent: ['final', 'escalate', 'restrict', 'offboard'].includes(next.kind),
     request: stage !== 'Rejected' && c.fixStarted ? { day: calendarDays(c.fixStarted, today), reply: fixDays(c).reply, byBank: isApproved(c) && [...asked, ...docsToCheck(c)].some(d => d.askedBy === 'bank') } : null,
     restricted: stage !== 'Rejected' && !!c.restrictedOn,
-    problem: problemOf(c, stage, used, limit, late),
+    problem: problemOf(c, stage, used, limit, late, next.chased),
+    due: next.kind ? today : next.due || null, // when the next step falls due
+    last: lastAction(c),
     total: stage === 'Rejected' ? null : businessDays(c.visits[0].from, c.firstPayment || today),
   };
 }
@@ -750,9 +773,11 @@ function sampleClient(s, emailFor) {
   const have = visits.length > 2 ? c.docs.length : received || 0;
   c.docs.forEach((d, i) => { if (i < have) d.status = approved ? 'Accepted' : 'Received'; });
   if (wrong) Object.assign(c.docs.find(d => d.name === wrong[0]), { status: 'Wrong', reason: wrong[1], askedBy });
+  const wrongLine = wrong && { date: c.fixStarted || visits.at(-1)[1], text: `${wrong[0]} marked wrong: ${wrong[1]}${askedBy === 'bank' ? ' (the bank asked)' : ''}`, by: c.owner };
   if (c.fixStarted) c.fixRound = 1;
   c.ticks = { terms: visits.length > 2, agreement: visits.length > 1, testing: approved, keys: live, usdAccount: live, topUp: live };
   c.history = visits.map(([stage, date]) => ({ date, text: stage === 'Company details' ? 'Client added' : 'Moved to ' + stage, by: 'System' }));
+  if (wrongLine) c.history.push(wrongLine);
   emails.forEach(([kind, date]) => {
     const e = emailFor(c, kind);
     recordEmail(c, { kind, ...e, state: 'sent', by: c.owner }, date);
@@ -761,7 +786,7 @@ function sampleClient(s, emailFor) {
   return c;
 }
 
-return { calendarDays, addDays, businessDays, niceDate, plural, wrongDocs, missingDocs, wantsUsd, fixDays, rejectText, isApproved, askedDocs, docsToCheck, missingDetails, warnings, goLiveItems, stageOf, daysInStage, readyForReview, describe, rank, headline, say, setApiStatus, setDocument, setTick, canMove, unfinished, finishAll, moveTo, bankCanRefuse, rejectByTeam, bankRefuses, setBankDecision, recordEmail, restrict, startOffboarding, syncDocuments, newClient, editClient, sampleClient };
+return { calendarDays, addDays, businessDays, addBusinessDays, niceDate, plural, wrongDocs, missingDocs, wantsUsd, fixDays, rejectText, isApproved, askedDocs, docsToCheck, missingDetails, warnings, goLiveItems, stageOf, daysInStage, readyForReview, lastAction, describe, rank, headline, say, setApiStatus, setDocument, setTick, canMove, unfinished, finishAll, moveTo, bankCanRefuse, rejectByTeam, bankRefuses, setBankDecision, recordEmail, restrict, startOffboarding, syncDocuments, newClient, editClient, sampleClient };
 })();
 M.emails = (() => {
 const { TODAY, INTERNAL } = M.settings;
@@ -901,7 +926,7 @@ const onOtherTab = fn => addEventListener('storage', e => { if (e.key === KEY ||
 return { samples, load, save, reset, onOtherTab };
 })();
 M.app = (() => {
-const { SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, TYPES, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, INTERNAL } = M.settings;
+const { TODAY, SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, TYPES, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, INTERNAL } = M.settings;
 const { COUNTRIES, COVERAGE_DATE } = M.countries;
 const R = M.rules;
 const { KINDS, draft, recipientLabel, defaultKind, checkEmail, isEmail, sendEmail } = M.emails;
@@ -940,6 +965,9 @@ function change(c, fn) {
 const apiText = c => (R.stageOf(c) === 'Company details' ? 'Not created yet' : c.apiStatus);
 const avatar = name => `<span class="av" title="Owner: ${h(name)}">${h(name.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase())}</span>`;
 const tone = i => (i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : i.waiting.split(' ')[0]);
+// "Due today", "Due 9 Dec"; nothing once a client is Live or Rejected
+const dueText = i => (!i.due ? '' : i.due === TODAY ? 'Due today' : `Next step ${R.niceDate(i.due)}`);
+const lastText = i => (i.last ? `${R.niceDate(i.last.date)} · ${i.last.text}` : '');
 const actionButton = (c, i, main = false) => i.action
   ? `<button class="btn ${i.urgent ? 'urgent' : main ? 'go' : 'do'}" data-act="${i.action.kind}" data-id="${h(c.id)}">${i.label}</button>`
   : `<span class="soft">${i.label}</span>`;
@@ -956,10 +984,10 @@ function visible() {
 }
 
 function listHtml(rows) {
-  return `<div class="card"><table class="list"><thead><tr><th>Client</th><th>Stage</th><th>API status</th><th>Time</th><th>Total</th><th>Waiting on</th><th>Problem</th><th>Next action</th></tr></thead><tbody>${rows.map(([c, i]) => `<tr class="${i.late ? 'late' : ''}">
+  return `<div class="card"><table class="list"><thead><tr><th>Client</th><th>Stage</th><th>API status</th><th>Time</th><th>Total</th><th>Waiting on</th><th>Problem</th><th>Last action</th><th>Next action</th></tr></thead><tbody>${rows.map(([c, i]) => `<tr class="${i.late ? 'late' : ''}">
     <td><div class="who">${avatar(c.owner)}<div><button class="link" data-open="${h(c.id)}">${h(c.name)}</button><small>${h(c.country)}</small></div></div></td>
     <td data-l="Stage">${i.stage}</td><td data-l="API status"><code>${h(apiText(c))}</code></td><td data-l="Time">${timeUsed(i)}</td><td data-l="Total">${i.total === null ? '' : R.plural(i.total)}</td>
-    <td data-l="Waiting on"><span class="who-on ${tone(i)}">${i.waiting}</span></td><td class="wide">${h(i.problem)}${flagHtml(i)}</td><td class="wide">${actionButton(c, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    <td data-l="Waiting on"><span class="who-on ${tone(i)}">${i.waiting}</span></td><td class="wide">${h(i.problem)}${flagHtml(i)}</td><td data-l="Last action" class="small">${h(lastText(i))}</td><td class="wide">${actionButton(c, i)}${i.due && !i.action ? `<small class="due">${dueText(i)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 const laneNote = s => s === 'Compliance review' ? '1 to 5 days, by risk' : s === 'Fix needed' ? 'Client replies in 7 or 14 days' : s === 'Bank review' ? 'Usually 2 to 3 days' : LIMITS[s] ? `Limit ${LIMITS[s]} days` : 'Finished';
@@ -970,7 +998,8 @@ function boardHtml(rows) {
       <div class="row"><button class="link" data-open="${h(c.id)}">${h(c.name)}</button>${avatar(c.owner)}</div>
       <div class="row small"><code>${h(apiText(c))}</code><span class="soft">${bankText(c)}</span></div>
       ${i.limit === null ? (i.total === null ? '' : `<span class="small soft">Live in ${R.plural(i.total)}</span>`) : `<div class="small">${timeUsed(i)}</div>`}
-      ${i.problem ? `<p class="small">${h(i.problem)}</p>` : ''}${flagHtml(i)}${i.action ? actionButton(c, i) : i.done ? '' : `<span class="small soft">${i.label}</span>`}
+      ${i.problem ? `<p class="small">${h(i.problem)}</p>` : ''}${flagHtml(i)}${i.action ? actionButton(c, i) : i.done ? '' : `<span class="small soft">${i.label}${i.due ? ` · ${dueText(i)}` : ''}</span>`}
+      ${i.last ? `<span class="small soft">Last: ${h(lastText(i))}</span>` : ''}
       <select data-move="${h(c.id)}" aria-label="Move ${h(c.name)} to"><option value="">Move to…</option>${ALL_STAGES.filter(x => x !== s && !R.canMove(c, x)).map(x => `<option>${x}</option>`).join('')}</select></article>`).join('')}</section>`;
   }).join('')}</div>`;
 }
@@ -1050,7 +1079,7 @@ function drawClient() {
   $('#app').innerHTML = `<button class="text" data-home="1" style="justify-self:start">All clients</button>
     <div class="row"><div><h1 tabindex="-1">${h(c.name)}</h1><p class="soft" style="margin-top:6px">${h(c.type)} in ${h(c.country)}, ${h(c.risk)} risk. ${i.total === null ? 'Onboarding stopped.' : i.stage === 'Live' ? `First payment ${R.plural(i.total)} after we started.` : `${R.plural(i.total)} so far.`}</p></div><span class="who-on ${tone(i)}">${i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : 'Waiting on ' + i.waiting.toLowerCase()}</span></div>
     ${i.stage === 'Rejected' ? '' : notes}
-    <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
+    <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p><p class="small soft" style="margin-top:8px">${i.last ? `Last action: ${h(lastText(i))}` : ''}${i.last && i.due ? ' · ' : ''}${i.due ? (i.action ? 'Next step: due today' : dueText(i)) : ''}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
     <section class="card sec"><div class="row"><h2>Progress</h2><span class="soft small">Click a stage, or drag the current one, to move this client</span></div>${stepsHtml(c, i)}
       <div class="row" style="margin:18px 0 0;align-items:end"><div class="stat"><label class="f">API status<select id="api">${options(API_STATUSES, c.apiStatus, x => (x === 'INCOMPLETE' && !c.detailsDone ? 'Not created yet' : x))}</select></label>${c.needsUsd ? `<label class="f">Bank decision${c.usdOff ? ' (going on without USD)' : c.apiStatus === 'APPROVED' ? '' : ' (after our approval)'}<select id="bank" ${c.apiStatus === 'APPROVED' ? '' : 'disabled'}>${options(bankOptions, c.bankDecision)}</select></label>` : '<p class="soft" style="align-self:end;padding-bottom:9px">No USD needed, so the client doesn’t wait for a bank review</p>'}</div>${i.stage === 'Rejected' ? '' : '<button class="btn" data-step="Rejected">Reject client</button>'}</div></section>
     <div class="two"><div class="col">

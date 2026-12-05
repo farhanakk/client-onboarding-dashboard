@@ -399,3 +399,33 @@ test('awkward names and late dates still make an email that can be sent', () => 
   R.editClient(d, { risk: 'high' });
   assert.match(draft(d, 'final').body, /by 8 Dec/);
 });
+
+test('last action and when the next step is due', () => {
+  const d = id => { const i = R.describe(get(id)); return [i.last?.date, i.last?.text, i.due]; };
+  assert.deepEqual(d('C08'), ['2026-12-04', 'Sent: Help to go live', '2026-12-09']);
+  assert.match(R.describe(get('C08')).problem, /past the limit\. Reminder already sent/);
+  assert.deepEqual(d('C01'), ['2026-12-02', 'Sent: Reminder for wrong document', TODAY]);
+  assert.deepEqual(d('C04'), ['2026-12-03', 'Moved to Compliance review', '2026-12-09']);
+  assert.deepEqual(d('C07'), ['2026-12-04', 'Client added', '2026-12-10']);
+  assert.equal(R.describe(get('C09')).due, null);
+  assert.equal(R.describe(get('C11')).due, null);
+  const c = get('C02');
+  send(c, 'remind');
+  assert.deepEqual([R.describe(c).label, R.describe(c).due, R.describe(c).last.text], ['Waiting for reply', '2026-12-12', 'Sent: Reminder for wrong document']);
+  const r = get('C03');
+  send(r, 'reviewer');
+  assert.deepEqual([R.describe(r).label, R.describe(r).due], ['Asked today', '2026-12-08']);
+  assert.equal(R.addBusinessDays('2026-12-04', 3), '2026-12-09');
+});
+
+test('every waiting client says when the next step is due', () => {
+  for (const c of samples()) {
+    const i = R.describe(c);
+    if (!i.done && !i.action) assert.ok(i.due && i.due > TODAY, `${c.id} ${i.label}`);
+  }
+});
+
+test('a sample request shows as the last action', () => {
+  assert.deepEqual(R.describe(get('C12')).last, { date: '2026-12-04', text: 'Registration document marked wrong: The document has expired (the bank asked)' });
+  assert.equal(R.describe(get('C01')).last.text, 'Sent: Reminder for wrong document');
+});

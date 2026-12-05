@@ -93,6 +93,8 @@ An email counts only if it was sent or simulated.
 5. Bank review past its limit: Ask bank for update (once a day).
 6. Any other stage past its limit: Send reminder, unless a client email went out in the last 3 business days.
 
+**Last action** is the newest history line someone made (moves count; system side effects don't). **Next step due** is today when there is an action; otherwise the day the next one falls due: the next reminder day of an open request, 3 business days after the last client email when waiting for a reply, the next business day after asking the reviewer or bank, or the day the stage reaches its limit (review) or passes it (other stages). Live and Rejected clients have none. When a late client has already been chased, the problem reads "N days past the limit. Reminder already sent".
+
 Order of the list: urgent steps (final warning, Tell compliance, Restrict, Offboarding) first, then other actions, then late, then on track, then Live, then Rejected.
 
 ## 6. Documents

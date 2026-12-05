@@ -1,5 +1,5 @@
 // The screens. All decisions come from rules.js; this file only draws them and passes clicks on.
-import { SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, TYPES, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, INTERNAL } from './settings.js';
+import { TODAY, SEND_URL, STAGES, ALL_STAGES, API_STATUSES, LIMITS, REVIEW_LIMITS, TYPES, ACTIVITIES, ACTIVITY_HELP, WRONG_REASONS, REJECT_REASONS, INTERNAL } from './settings.js';
 import { COUNTRIES, COVERAGE_DATE } from './countries.js';
 import * as R from './rules.js';
 import { KINDS, draft, recipientLabel, defaultKind, checkEmail, isEmail, sendEmail } from './emails.js';
@@ -37,6 +37,9 @@ function change(c, fn) {
 const apiText = c => (R.stageOf(c) === 'Company details' ? 'Not created yet' : c.apiStatus);
 const avatar = name => `<span class="av" title="Owner: ${h(name)}">${h(name.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase())}</span>`;
 const tone = i => (i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : i.waiting.split(' ')[0]);
+// "Due today", "Due 9 Dec"; nothing once a client is Live or Rejected
+const dueText = i => (!i.due ? '' : i.due === TODAY ? 'Due today' : `Next step ${R.niceDate(i.due)}`);
+const lastText = i => (i.last ? `${R.niceDate(i.last.date)} · ${i.last.text}` : '');
 const actionButton = (c, i, main = false) => i.action
   ? `<button class="btn ${i.urgent ? 'urgent' : main ? 'go' : 'do'}" data-act="${i.action.kind}" data-id="${h(c.id)}">${i.label}</button>`
   : `<span class="soft">${i.label}</span>`;
@@ -53,10 +56,10 @@ function visible() {
 }
 
 function listHtml(rows) {
-  return `<div class="card"><table class="list"><thead><tr><th>Client</th><th>Stage</th><th>API status</th><th>Time</th><th>Total</th><th>Waiting on</th><th>Problem</th><th>Next action</th></tr></thead><tbody>${rows.map(([c, i]) => `<tr class="${i.late ? 'late' : ''}">
+  return `<div class="card"><table class="list"><thead><tr><th>Client</th><th>Stage</th><th>API status</th><th>Time</th><th>Total</th><th>Waiting on</th><th>Problem</th><th>Last action</th><th>Next action</th></tr></thead><tbody>${rows.map(([c, i]) => `<tr class="${i.late ? 'late' : ''}">
     <td><div class="who">${avatar(c.owner)}<div><button class="link" data-open="${h(c.id)}">${h(c.name)}</button><small>${h(c.country)}</small></div></div></td>
     <td data-l="Stage">${i.stage}</td><td data-l="API status"><code>${h(apiText(c))}</code></td><td data-l="Time">${timeUsed(i)}</td><td data-l="Total">${i.total === null ? '' : R.plural(i.total)}</td>
-    <td data-l="Waiting on"><span class="who-on ${tone(i)}">${i.waiting}</span></td><td class="wide">${h(i.problem)}${flagHtml(i)}</td><td class="wide">${actionButton(c, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    <td data-l="Waiting on"><span class="who-on ${tone(i)}">${i.waiting}</span></td><td class="wide">${h(i.problem)}${flagHtml(i)}</td><td data-l="Last action" class="small">${h(lastText(i))}</td><td class="wide">${actionButton(c, i)}${i.due && !i.action ? `<small class="due">${dueText(i)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 const laneNote = s => s === 'Compliance review' ? '1 to 5 days, by risk' : s === 'Fix needed' ? 'Client replies in 7 or 14 days' : s === 'Bank review' ? 'Usually 2 to 3 days' : LIMITS[s] ? `Limit ${LIMITS[s]} days` : 'Finished';
@@ -67,7 +70,8 @@ function boardHtml(rows) {
       <div class="row"><button class="link" data-open="${h(c.id)}">${h(c.name)}</button>${avatar(c.owner)}</div>
       <div class="row small"><code>${h(apiText(c))}</code><span class="soft">${bankText(c)}</span></div>
       ${i.limit === null ? (i.total === null ? '' : `<span class="small soft">Live in ${R.plural(i.total)}</span>`) : `<div class="small">${timeUsed(i)}</div>`}
-      ${i.problem ? `<p class="small">${h(i.problem)}</p>` : ''}${flagHtml(i)}${i.action ? actionButton(c, i) : i.done ? '' : `<span class="small soft">${i.label}</span>`}
+      ${i.problem ? `<p class="small">${h(i.problem)}</p>` : ''}${flagHtml(i)}${i.action ? actionButton(c, i) : i.done ? '' : `<span class="small soft">${i.label}${i.due ? ` · ${dueText(i)}` : ''}</span>`}
+      ${i.last ? `<span class="small soft">Last: ${h(lastText(i))}</span>` : ''}
       <select data-move="${h(c.id)}" aria-label="Move ${h(c.name)} to"><option value="">Move to…</option>${ALL_STAGES.filter(x => x !== s && !R.canMove(c, x)).map(x => `<option>${x}</option>`).join('')}</select></article>`).join('')}</section>`;
   }).join('')}</div>`;
 }
@@ -147,7 +151,7 @@ function drawClient() {
   $('#app').innerHTML = `<button class="text" data-home="1" style="justify-self:start">All clients</button>
     <div class="row"><div><h1 tabindex="-1">${h(c.name)}</h1><p class="soft" style="margin-top:6px">${h(c.type)} in ${h(c.country)}, ${h(c.risk)} risk. ${i.total === null ? 'Onboarding stopped.' : i.stage === 'Live' ? `First payment ${R.plural(i.total)} after we started.` : `${R.plural(i.total)} so far.`}</p></div><span class="who-on ${tone(i)}">${i.stage === 'Rejected' ? 'Rejected' : i.waiting === 'Nobody' ? 'Live' : 'Waiting on ' + i.waiting.toLowerCase()}</span></div>
     ${i.stage === 'Rejected' ? '' : notes}
-    <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
+    <div class="card next ${i.urgent || i.restricted ? 'urgent-box' : i.action ? 'act' : ''}"><div><h2>${h(headline(c, i))}</h2><p class="soft" style="margin-top:3px">${h(explain(i))}</p><p class="small soft" style="margin-top:8px">${i.last ? `Last action: ${h(lastText(i))}` : ''}${i.last && i.due ? ' · ' : ''}${i.due ? (i.action ? 'Next step: due today' : dueText(i)) : ''}</p>${flags(i).filter(f => f !== 'Account restricted').map(f => `<p class="small Bank" style="margin-top:6px">${f}.</p>`).join('')}</div><div class="end">${i.action && i.action.kind !== 'open' ? actionButton(c, i, true) : ''}${showEmail ? `<button class="btn" data-act="${emailKind}" data-id="${h(c.id)}">Email the client</button>` : ''}</div></div>
     <section class="card sec"><div class="row"><h2>Progress</h2><span class="soft small">Click a stage, or drag the current one, to move this client</span></div>${stepsHtml(c, i)}
       <div class="row" style="margin:18px 0 0;align-items:end"><div class="stat"><label class="f">API status<select id="api">${options(API_STATUSES, c.apiStatus, x => (x === 'INCOMPLETE' && !c.detailsDone ? 'Not created yet' : x))}</select></label>${c.needsUsd ? `<label class="f">Bank decision${c.usdOff ? ' (going on without USD)' : c.apiStatus === 'APPROVED' ? '' : ' (after our approval)'}<select id="bank" ${c.apiStatus === 'APPROVED' ? '' : 'disabled'}>${options(bankOptions, c.bankDecision)}</select></label>` : '<p class="soft" style="align-self:end;padding-bottom:9px">No USD needed, so the client doesn’t wait for a bank review</p>'}</div>${i.stage === 'Rejected' ? '' : '<button class="btn" data-step="Rejected">Reject client</button>'}</div></section>
     <div class="two"><div class="col">

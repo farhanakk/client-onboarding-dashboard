@@ -102,6 +102,8 @@ th:first-child, td:first-child { padding-left: 20px; } td:last-child { padding-r
 .next.act { border-color: var(--gold); } .next.urgent-box { border-color: var(--red); }
 .warnbox { border: 1px solid var(--red); padding: 14px 22px; }
 .infobox { border: 1px solid var(--line2); padding: 14px 22px; color: var(--soft); } .infobox b { color: var(--ink); }
+.due { display: block; margin-top: 4px; color: var(--soft); font-size: 13px; }
+.list td[data-l="Last action"] { min-width: 130px; color: var(--soft); }
 .flag { display: block; margin-top: 4px; font-size: 13px; color: var(--bank); }
 .steps { display: flex; overflow-x: auto; padding: 6px 2px 4px; }
 .steps li { flex: 1 0 118px; position: relative; text-align: center; }
