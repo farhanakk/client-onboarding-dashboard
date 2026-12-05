@@ -85,7 +85,7 @@ An email counts only if it was sent or simulated.
 2. A request is open:
    - nothing chosen yet: Choose wrong document
    - only new copies waiting for our check: Check new document (waiting on our team)
-   - day 30: Start offboarding review; day 15 (8): Restrict account, then "Restricted until fixed"
+   - day 30: Start offboarding review; day 15 (8): Restrict account, but only once the final warning has gone out and compliance has been told; then "Restricted until fixed"
    - otherwise the email for the day (Ask for correct one, Send reminder, Send final warning). After the final warning: Tell compliance. Then "Waiting for reply"
    - a document marked wrong after the last email, or with a new reason, must be asked for again
 3. Documents complete and terms accepted: Start compliance review.
@@ -110,7 +110,9 @@ Names and codes are EngageX Pay's (`/v2/customers/required-documents` and the en
 - Owned by another company: add Ownership chart
 - Activity "Regulated or high risk": add Business licence and Anti-money-laundering policy
 
-Documents moves on by itself when everything is in and the terms are accepted.
+Documents moves on by itself when everything is in and the terms are accepted. Moves never accept a new copy that is still waiting for our check.
+
+The two headline numbers are filters: Onboarding now shows clients still in progress, Past their limit shows the late ones.
 
 ## 7. Requests after approval
 
@@ -118,13 +120,14 @@ EngageX Pay or its bank can ask an approved client for a new document. The API s
 
 ## 8. Bank refusal
 
-Our approval stands. The box offers Continue without USD (default when the client has local payouts), Try another bank (a new Bank review visit with a fresh limit), or Stop onboarding (Rejected). A Live client can't try another bank. Going on without USD hides the USD account item. A refusal unticks "USD account issued".
+Our approval stands. After saving, the matching email to the client opens (no USD account / trying another bank / onboarding stopped), never with the bank's reason. The box offers Continue without USD (default when the client has local payouts), Try another bank (a new Bank review visit with a fresh limit), or Stop onboarding (Rejected). A Live client can't try another bank. Going on without USD hides the USD account item. A refusal unticks "USD account issued".
 
 ## 9. Warnings that a person decides on
 
 - Prohibited activity, or a country EngageX Pay lists as Prohibited, Restricted, or without USD support (when USD is needed): red notice, listed as unfinished when moving to review or later.
 - Enhanced Monitoring country (when USD is needed) or a country name not on their list: grey notice.
-- Missing phone, website or registration number: blocks leaving Company details.
+- Missing phone, website or registration number: blocks leaving Company details. Once all three are in, the client moves to Documents by itself.
+- A prohibited activity or country never moves into review by itself; a person has to move it.
 
 Country classes come from the USD column of `doc.engagexpay.com/guides/coverage/coverage-and-capabilities`. Update `js/countries.js` and `COVERAGE_DATE` when that page changes.
 

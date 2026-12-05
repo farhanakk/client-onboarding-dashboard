@@ -15,6 +15,7 @@ if (!/^[a-z0-9._%+-]{1,64}@(?:[a-z0-9-]{1,63}\.)+[a-z]{2,24}$/.test(to)) return 
 if (!subject || !body) return no(400, 'Add a subject and a message.');
 if (subject.length > MAX_SUBJECT || body.length > MAX_BODY) return no(400, 'The email is too long.');
 if (/[\u0000-\u001f\u007f]/.test(subject)) return no(400, 'The subject must be one line.');
+if (/\[(write|choose|nothing)[^\]]*\]/.test(subject + body)) return no(400, 'Replace the text in [brackets] first.');
 if (LINK.test(tidy(subject + '\n' + body))) return no(400, 'Demo emails can’t contain web addresses or phone numbers.');
 if (!/^[a-f0-9-]{36}$/i.test(sendKey)) return no(400, 'Close the email and open it again.');
 

@@ -13,5 +13,6 @@ for (const row of rows) {
 }
 const email = $('Check the email').first().json;
 if (answer === 'send') return [{ json: { go: true, raw: email.raw, id: mine } }];
-if (answer === 'repeat') return [{ json: { go: false, status: 200, reply: { ok: true, repeat: true } } }];
+// The first copy may still be sending, or may yet fail, so don't promise it was sent
+if (answer === 'repeat') return [{ json: { go: false, status: 409, reply: { ok: false, error: 'This email is already being sent. Check the inbox before trying again.' } } }];
 return [{ json: { go: false, status: 429, reply: { ok: false, error: answer === 'full' ? 'The demo has reached its daily email limit. Try again tomorrow.' : 'This address has had 5 demo emails today. Try again tomorrow.' } } }];

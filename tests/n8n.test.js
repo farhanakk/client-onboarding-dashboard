@@ -43,6 +43,7 @@ test('builds a plain email to the one address typed', () => {
 
 test('refuses anything unsafe', () => {
   const bad = [undefined, null, 'text', {}, good({ to: 'a@b.com,c@d.com' }), good({ to: 'a@b.com\r\nBcc: c@d.com' }), good({ to: ['a@b.com'] }), good({ subject: 'x\r\nBcc: c@d.com' }), good({ subject: '' }), good({ body: 'x'.repeat(3001) }), good({ sendKey: '__proto__' }), good({ sendKey: '' })];
+  bad.push(good({ body: 'Hello [write your message here]' }));
   for (const link of ['https://x.y', 'go to bad.com', '1.2.3.4/login', 'evil_.com', 'https:evil', 'пример.рф', 'evil。com', 'evil．com', 'evil.​com', 'mailto:bob', 'tel:+18005551234', '+1 800 555 1234']) bad.push(good({ body: link }));
   for (const b of bad) assert.equal(check(b).status, 400, JSON.stringify(b)?.slice(0, 80));
   for (const odd of ['real@person.com', 'evil.com@x.example', 'a'.repeat(5000) + '@b.example']) assert.match(decode(check(good({ intendedTo: odd })).raw).body, /would go to the client\./);
@@ -51,7 +52,7 @@ test('refuses anything unsafe', () => {
 test('limits, repeats and address variants', () => {
   const send = table(), first = good();
   assert.equal(send(first).go, true);
-  assert.deepEqual(send(first).reply, { ok: true, repeat: true });
+  assert.equal(send(first).status, 409);
   for (const to of ['victim@gmail.com', 'victim+1@gmail.com', 'v.ictim@gmail.com', 'Vi.ctim@googlemail.com', 'victim+x@gmail.com']) assert.equal(send(good({ to })).go, true, to);
   assert.equal(send(good({ to: 'vic.tim+9@gmail.com' })).status, 429);
   for (let i = 0; i < 4; i++) send(good());
@@ -69,7 +70,7 @@ test('requests that arrive together get the same answers as one after another', 
   const same = check(good()), twice = [{ id: 1, ...same }, { id: 2, ...same }];
   const run = id => new Function('$', '$input', code('check-limits.js'))(name => ({ first: () => ({ json: name === 'Book a place' ? { id } : same }) }), { all: () => twice.map(json => ({ json })) })[0].json;
   assert.equal(run(1).go, true);
-  assert.equal(run(2).reply.repeat, true);
+  assert.equal(run(2).status, 409);
 });
 
 test('only a clear Gmail refusal frees the place', () => {

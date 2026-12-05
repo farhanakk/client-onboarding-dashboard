@@ -1,6 +1,6 @@
 // Email wording, and the checks made before an email leaves the page. The n8n workflow repeats the checks.
 import { TODAY, INTERNAL } from './settings.js';
-import { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails } from './rules.js';
+import { askedDocs, missingDocs, daysInStage, fixDays, addDays, niceDate, plural, stageOf, goLiveItems, calendarDays, isApproved, missingDetails, docsToCheck } from './rules.js';
 
 export const KINDS = {
   fix: 'Wrong document',
@@ -13,6 +13,9 @@ export const KINDS = {
   reviewer: 'Ask our reviewer for an update',
   escalate: 'Tell compliance',
   bankask: 'Ask the bank for an update',
+  bankUsdOff: 'Bank said no: going on without USD',
+  bankAnother: 'Bank said no: trying another bank',
+  bankStop: 'Bank said no: onboarding stopped',
 };
 
 export const recipientOf = (c, kind) => INTERNAL[kind] || c.email;
@@ -22,7 +25,8 @@ const bullets = items => items.map(x => '• ' + x).join('\n');
 
 // "Booking.com" would look like a web address, which demo emails can't contain
 const safe = s => s.normalize('NFKC').replace(/\.(?=[\p{L}\p{N}])/gu, ' ').slice(0, 60).trim();
-const TO_DO = { agreement: 'Sign the agreement', testing: 'Finish testing', keys: 'Get your live API keys from us', usdAccount: 'Receive your USD account details from us', topUp: 'Send your top-up' };
+const TO_DO = { agreement: 'Sign the agreement', testing: 'Finish testing in the sandbox', keys: 'Issue your live API keys from your account', usdAccount: 'Receive your USD account details from us', topUp: 'Send your top-up' };
+const toDo = (c, k) => (k === 'usdAccount' && c.usesApi ? 'Create your USD virtual account once USD shows as enabled' : TO_DO[k]);
 
 export function draft(c, kind, today = TODAY) {
   const asked = askedDocs(c), stage = stageOf(c), name = safe(c.name);
@@ -35,7 +39,7 @@ export function draft(c, kind, today = TODAY) {
   const paused = byBank && stage === 'Live' ? ' Payments that depend on this bank are paused until the new copy has been reviewed. Your other payments are not affected.' : '';
   const details = missingDetails(c);
   const toSend = [...missingDocs(c).map(d => d.name), ...(c.ticks.terms ? [] : ['Your acceptance of the terms of service'])];
-  const left = [...goLiveItems(c).filter(([k]) => !c.ticks[k]).map(([k]) => TO_DO[k]), 'Make your first payment'];
+  const left = [...goLiveItems(c).filter(([k]) => !c.ticks[k]).map(([k]) => toDo(c, k)), 'Make your first payment'];
   const [subject, text] = {
     fix: () => [`Correct ${one} needed for ${name}`, approved
       ? `${byBank ? 'Our banking partner needs' : 'We need'} an up-to-date copy of the following:\n\n${list}\n\nPlease send it by ${replyBy}.${paused}`
@@ -45,12 +49,17 @@ export function draft(c, kind, today = TODAY) {
     missing: () => ['Documents we still need from you', `To continue your onboarding, we still need:\n\n${bullets(toSend) || '• [nothing is missing]'}\n\nIf any of these are hard to find, reply here and we will help.`],
     details: () => ['Please complete your company details', `We are ready to start your onboarding, but your company details are not complete yet.${details.length ? ` We still need:\n\n${bullets(details)}\n\n` : ' '}Please finish them when you can, or reply here if you have a question.`],
     golive: () => ['You are approved: next steps', `Your account is approved.${c.usdOff ? ' Our banking partner could not approve a USD account, so you can use the payouts that don’t need one.' : ''} This is what is left:\n\n${bullets(left)}\n\nWould you like us to go through it with you on a short call?`],
-    update: () => ['An update on your onboarding', {
+    update: () => ['An update on your onboarding', docsToCheck(c).length && !asked.length ? 'Thank you for sending the new copy. We are checking it now and will let you know if we need anything else.' : {
+      'Going live': 'Your account is approved, and we are getting the last steps ready with you. We will be in touch shortly, or reply here if you have a question.',
       'Compliance review': 'We have your documents and our team is reviewing them. You don’t need to do anything right now. We will write to you as soon as there is a decision.',
       'Bank review': 'Our team has approved your account, and the bank is now doing its own review. You don’t need to do anything right now. We will write to you as soon as they decide.',
     }[stage] || '[write your message here]'],
     reviewer: () => [`Review update needed: ${name}`, `The compliance review for ${name} has used ${plural(daysInStage(c, 'Compliance review', today), 'business day')}, which is at or past its target.\n\nCan you make a decision today, or tell me what is holding it up?`],
     escalate: () => [`No reply from client: ${name}`, `We asked ${name} for a correct document ${plural(calendarDays(started, today))} ago and have not received it. The final warning has gone out.\n\n${list}\n\nTheir last day to reply is ${replyBy}. The account can be restricted on ${later(fixDays(c).restrict)}. Please tell me if you want to handle this differently.`],
+    // The bank's reason is never given to the client
+    bankUsdOff: () => ['An update on your USD account', `Our banking partner has finished its review and could not approve a USD account for you. Your account is still approved, and you can keep using the payouts that don’t need a USD account.${stage === 'Live' ? '' : `\n\nThis is what is left to go live:\n\n${bullets(left)}`}\n\nIf you have any questions, reply here and we will help.`],
+    bankAnother: () => ['An update on your onboarding', 'The bank review is taking longer than planned, so we are now working with another banking partner. This usually takes 2 to 3 days. You don’t need to do anything right now. We will write to you as soon as there is a decision.'],
+    bankStop: () => ['An update on your onboarding', 'Thank you for your interest in working with us. After careful review, we are unable to continue your onboarding at this time.\n\nIf you have any questions, reply to this email.'],
     bankask: () => [`Review update needed: ${name}`, `${name} has been in your review since ${niceDate(c.visits.at(-1).from)}.\n\nDo you need anything from us? We would like to give them a date.`],
   }[kind]();
   const hello = INTERNAL[kind] ? 'Hello,' : !c.contact || c.contact === 'Sample contact' ? 'Hello there,' : `Hello ${safe(c.contact)},`;

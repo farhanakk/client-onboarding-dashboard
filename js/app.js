@@ -14,7 +14,7 @@ let clients = load();
 let current = null;    // id of the open client
 let pendingDoc = null; // document waiting for "What is wrong with it?"
 let undo = null;
-const view = { q: '', stage: '', waiting: '', owner: '', only: false, mode: 'list' };
+const view = { q: '', stage: '', waiting: '', owner: '', only: false, mode: 'list', focus: '' }; // focus: '' | 'open' | 'late'
 const find = id => clients.find(c => c.id === id);
 const copy = x => JSON.parse(JSON.stringify(x));
 
@@ -26,6 +26,7 @@ addEventListener('pointerdown', () => { usingKeys = false; }, true);
 // Every change goes through here: bump the version, save, redraw
 function change(c, fn) {
   undo = null;
+  $('#toast [data-undo]')?.remove(); // an old Undo offer no longer applies
   const out = fn();
   c.version++;
   save(clients);
@@ -51,7 +52,7 @@ const flagHtml = i => flags(i).map(f => `<span class="flag">${f}</span>`).join('
 function visible() {
   const q = view.q.trim().toLowerCase();
   return clients.map(c => [c, R.describe(c)])
-    .filter(([c, i]) => (!view.only || i.action) && (!view.stage || i.stage === view.stage) && (!view.waiting || i.waiting === view.waiting) && (!view.owner || c.owner === view.owner) && [c.name, c.country, c.email].some(x => x.toLowerCase().includes(q)))
+    .filter(([c, i]) => (!view.only || i.action) && (view.focus !== 'open' || !i.done) && (view.focus !== 'late' || (i.late && !i.done)) && (!view.stage || i.stage === view.stage) && (!view.waiting || i.waiting === view.waiting) && (!view.owner || c.owner === view.owner) && [c.name, c.country, c.email].some(x => x.toLowerCase().includes(q)))
     .sort(([a], [b]) => R.rank(b) - R.rank(a));
 }
 
@@ -78,7 +79,7 @@ function boardHtml(rows) {
 
 function drawRows() {
   const rows = visible();
-  $('#count').textContent = `Showing ${rows.length} of ${clients.length}`;
+  $('#count').innerHTML = `Showing ${rows.length} of ${clients.length}${view.focus ? ` · ${view.focus === 'late' ? 'past their limit' : 'onboarding now'} <button class="text" data-clearfocus="1">Show all</button>` : ''}`;
   const empty = view.only && !clients.some(c => R.describe(c).action) ? 'Nothing to follow up today.' : 'No clients match. Clear the search or filters.';
   $('#body').innerHTML = view.mode === 'board' && rows.length ? boardHtml(rows) : rows.length ? listHtml(rows) : `<p class="card sec">${empty}</p>`;
 }
@@ -91,7 +92,7 @@ function drawHome() {
   if (view.owner && !owners.includes(view.owner)) view.owner = '';
   document.title = 'Client onboarding demo';
   $('#app').innerHTML = `<div class="row"><h1 tabindex="-1">Client onboarding</h1><button class="btn go" data-new="1">Add client</button></div>
-    <div class="nums"><div><b class="big">${n.onboarding}</b><span class="soft">onboarding now</span></div><div><b class="big ${n.late ? 'hot' : ''}">${n.late}</b><span class="soft">past their limit</span></div><div><b class="big">${n.typical === null ? 'None yet' : R.plural(n.typical)}</b><span class="soft">typical time to first payment</span></div></div>
+    <div class="nums"><button class="num" data-focus="open" aria-pressed="${view.focus === 'open'}" title="Show only clients still onboarding"><b class="big">${n.onboarding}</b><span class="soft">onboarding now</span></button><button class="num" data-focus="late" aria-pressed="${view.focus === 'late'}" title="Show only clients past their limit"><b class="big ${n.late ? 'hot' : ''}">${n.late}</b><span class="soft">past their limit</span></button><div><b class="big">${n.typical === null ? 'None yet' : R.plural(n.typical)}</b><span class="soft">typical time to first payment</span></div></div>
     <div class="row"><div class="row left"><div class="seg" role="group" aria-label="View">${seg('mode', 'list', 'List')}${seg('mode', 'board', 'Board')}</div><div class="seg" role="group" aria-label="Which clients">${seg('only', 'false', `All (${clients.length})`)}${seg('only', 'true', `Needs action (${n.action})`)}</div></div><span class="soft" id="count" role="status"></span></div>
     <div><div class="tools"><input id="q" type="search" placeholder="Search name, country or email" aria-label="Search clients" value="${h(view.q)}">${filter('stage', 'All stages', ALL_STAGES)}${filter('waiting', 'Waiting on anyone', ['Client', 'Our team', 'Bank', 'Nobody'])}${filter('owner', 'All owners', owners)}</div><div id="body"></div></div>`;
   drawRows();
@@ -110,7 +111,7 @@ function stepsHtml(c, i) {
 
 function docHtml(c, d, n) {
   const status = pendingDoc === n ? 'Wrong' : d.status;
-  const who = R.isApproved(c) ? `<select id="whoAsked" aria-label="Who asked for it?"><option value="bank">The bank asked</option><option value="team">Our team asked</option></select>` : '';
+  const who = R.isApproved(c) ? `<select id="whoAsked" aria-label="Who asked for it?"><option value="team">Our team asked</option><option value="bank" ${d.askedBy === 'bank' ? 'selected' : ''}>The bank asked</option></select>` : '';
   const below = pendingDoc === n
     ? `<div class="why"><input id="why" list="reasons" placeholder="What is wrong with it?" aria-label="What is wrong with it?" maxlength="200">${who}<button class="btn go" data-wrong="${n}">Save and write email</button><button class="btn" data-cancel="${n}">Cancel</button></div>`
     : d.status === 'Wrong' ? `<p class="why small hot">${h(d.reason)}${d.askedBy === 'bank' ? ' (the bank asked)' : ''}</p>`
@@ -129,7 +130,7 @@ function headline(c, i) {
   if (i.restricted) return 'Account restricted until the document is fixed';
   if (i.action?.kind === 'open' && i.label === 'Choose wrong document') return 'Choose which document is wrong';
   if (i.action?.kind === 'open') return 'A new copy is waiting for our check';
-  if (i.request && i.limit !== null) return `Waiting for a correct document: day ${i.request.day}, reply by day ${i.request.reply}`;
+  if (i.request && i.limit !== null) return `Waiting for a correct document: ${i.request.day ? `day ${i.request.day}` : 'asked today'}, reply by ${R.niceDate(R.addDays(c.fixStarted, i.request.reply))}`;
   if (!i.action) return i.label;
   return i.limit !== null ? `${i.stage}: day ${i.used}, limit is ${i.limit}` : i.label;
 }
@@ -252,7 +253,7 @@ function askAfterApproval(c) {
   ask(`<h2 id="at">Which document is needed?</h2><p class="soft">${h(c.name)} stays in ${R.stageOf(c)}. A request after approval doesn’t change the API status.</p>
     <label class="f">Document<select name="doc">${c.docs.map((d, i) => `<option value="${i}">${h(d.name)}</option>`).join('')}</select></label>
     <label class="f">What is wrong with it?<input name="why" list="reasons" required maxlength="200"></label>
-    <label class="f">Who asked?<select name="who"><option value="bank">The bank</option><option value="team">Our team</option></select></label>
+    <label class="f">Who asked?<select name="who"><option value="team">Our team</option><option value="bank">The bank</option></select></label>
     <div class="end">${cancelButton('ask')}<button class="btn go" value="ok">Save and write email</button></div>`, (v, f) => {
     movable(c, () => R.setDocument(c, +f.get('doc'), 'Wrong', String(f.get('why')).trim(), f.get('who')), () => `Request added to ${c.name}`, true);
     openMail(c, 'fix');
@@ -297,7 +298,8 @@ function askReject(c, by) {
     const who = f.get('by'), reason = f.get('reason'), more = String(f.get('more'));
     if (who === 'team') return movable(c, () => R.rejectByTeam(c, reason, more), () => `${c.name} moved to Rejected`);
     const next = f.get('outcome');
-    movable(c, () => R.bankRefuses(c, next, reason, more), () => ({ another: `${c.name} is now with another bank`, without: `${c.name} continues without USD`, stop: `${c.name} moved to Rejected` })[next]);
+    movable(c, () => R.bankRefuses(c, next, reason, more), () => ({ another: `${c.name} is now with another bank`, without: `${c.name} continues without USD`, stop: `${c.name} moved to Rejected` })[next], true);
+    openMail(c, { another: 'bankAnother', without: 'bankUsdOff', stop: 'bankStop' }[next]); // tell the client, without the reason
   });
 }
 
@@ -432,7 +434,9 @@ document.addEventListener('click', e => {
   if (!b) return;
   const d = b.dataset, c = find(d.id || current);
   if (d.undo) undoMove();
-  else if (d.reset) ask(`<h2 id="at">Reset the demo?</h2><p>This brings back the 12 sample clients and clears your changes in this browser.</p><div class="end">${cancelButton('ask')}<button class="btn go" value="ok">Reset</button></div>`, () => { clients = reset(); undo = null; Object.assign(view, { q: '', stage: '', waiting: '', owner: '', only: false }); openClient(null); toast('Sample clients are back'); });
+  else if (d.reset) ask(`<h2 id="at">Reset the demo?</h2><p>This brings back the 12 sample clients and clears your changes in this browser.</p><div class="end">${cancelButton('ask')}<button class="btn go" value="ok">Reset</button></div>`, () => { clients = reset(); undo = null; Object.assign(view, { q: '', stage: '', waiting: '', owner: '', only: false, focus: '' }); openClient(null); toast('Sample clients are back'); });
+  else if (d.focus) { view.focus = view.focus === d.focus ? '' : d.focus; drawHome(); focus(`[data-focus=${d.focus}]`); }
+  else if (d.clearfocus) { view.focus = ''; drawHome(); focus('[data-focus=open]'); }
   else if (d.seg) {
     if (d.seg === 'mode') { view.mode = d.v; openClient(null); } else { view.only = d.v === 'true'; drawHome(); }
     focus(`[data-seg=${d.seg}][data-v=${d.v}]`);

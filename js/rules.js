@@ -90,8 +90,9 @@ function nextAction(c, s, used, limit, late, today) {
     if (!asked.length) return { kind: 'open', button: docsToCheck(c).length ? 'Check new document' : 'Choose wrong document' };
     const day = calendarDays(c.fixStarted, today), when = fixDays(c);
     const sent = c.emails.filter(m => counts(m) && m.round === c.fixRound);
-    if (day >= when.offboard) return c.offboardOn ? { label: 'Offboarding review started' } : { kind: 'offboard', button: 'Start offboarding review' };
-    if (day >= when.restrict) return c.restrictedOn ? { label: 'Restricted until fixed', due: addDays(c.fixStarted, when.offboard) } : { kind: 'restrict', button: 'Restrict account' };
+    if (day >= when.offboard) return c.offboardOn ? { label: 'Offboarding review started' } : { kind: 'offboard', button: 'Start offboarding review' }; // the last step; compliance takes it from here
+    const warned = sent.some(m => m.kind === 'final') && sent.some(m => m.kind === 'escalate'); // warned, and compliance told
+    if (day >= when.restrict && warned) return c.restrictedOn ? { label: 'Restricted until fixed', due: addDays(c.fixStarted, when.offboard) } : { kind: 'restrict', button: 'Restrict account' };
     const kind = day >= when.final ? 'final' : day >= when.remind ? 'remind' : 'fix';
     // A document marked wrong after the last email hasn't been asked for yet
     const everyoneAsked = asked.every(d => sent.some(m => m.docs?.includes(d.name)));
@@ -222,7 +223,7 @@ function updateRequest(c, today) {
   }
 }
 
-const acceptReceived = c => c.docs.forEach(d => { if (d.status === 'Received') Object.assign(d, { status: 'Accepted', recheck: false }); });
+const acceptReceived = c => c.docs.forEach(d => { if (d.status === 'Received' && !d.recheck) d.status = 'Accepted'; });
 
 export function setApiStatus(c, status, today = TODAY) {
   if (c.apiStatus === status) return;
@@ -243,7 +244,7 @@ export function setApiStatus(c, status, today = TODAY) {
 
 // Documents is finished when everything is in and the terms are accepted
 function advance(c, today) {
-  if (readyForReview(c)) setApiStatus(c, 'REVIEWING', today);
+  if (readyForReview(c) && !warnings(c).some(w => w.stop)) setApiStatus(c, 'REVIEWING', today);
 }
 
 export function setDocument(c, index, status, reason = '', askedBy = 'team', today = TODAY) {
@@ -302,6 +303,7 @@ export function unfinished(c, to) {
 export function finishAll(c, to, today = TODAY) {
   c.docs.forEach(d => {
     if (d.status === 'Wrong' || d.status === 'Missing') Object.assign(d, { status: 'Received', reason: '' });
+    if (d.recheck) Object.assign(d, { status: 'Accepted', recheck: false }); // "they are done now" includes our check
   });
   c.ticks.terms = true;
   if (to === 'Live') goLiveItems(c).forEach(([k]) => { c.ticks[k] = true; });
@@ -397,6 +399,13 @@ export function syncDocuments(c) {
   c.docs = documentsFor(c).map(d => old.get(d.name) || { ...d, status: 'Missing', reason: '', askedBy: 'team', recheck: false });
 }
 
+function detailsComplete(c, today) {
+  if (stageOf(c) === 'Company details' && !missingDetails(c).length) {
+    c.detailsDone = true;
+    enterStage(c, today);
+  }
+}
+
 export function newClient(fields, today = TODAY) {
   const c = {
     contact: '', email: '', phone: '', website: '', registration: '', volume: '', currencies: '',
@@ -410,6 +419,7 @@ export function newClient(fields, today = TODAY) {
   c.bankDecision = c.needsUsd ? 'PENDING' : 'NOT NEEDED';
   syncDocuments(c);
   say(c, 'Client added', 'You', today);
+  detailsComplete(c, today);
   return c;
 }
 
@@ -423,6 +433,7 @@ export function editClient(c, fields, today = TODAY) {
   } else {
     updateRequest(c, today);
     if (gaps) advance(c, today); // only when the edit removed the last open document
+    detailsComplete(c, today);
   }
 }
 

@@ -53,7 +53,7 @@ test('high-risk fix days', () => {
   const c = get('C04');
   R.setDocument(c, 0, 'Wrong', 'It isn’t signed', 'team', '2026-12-07');
   const day = n => R.describe(c, R.addDays('2026-12-07', n)).label;
-  assert.deepEqual([day(0), day(2), day(3), day(5), day(8), day(30)], ['Ask for correct one', 'Ask for correct one', 'Send reminder', 'Send final warning', 'Restrict account', 'Start offboarding review']);
+  assert.deepEqual([day(0), day(2), day(3), day(5), day(8), day(30)], ['Ask for correct one', 'Ask for correct one', 'Send reminder', 'Send final warning', 'Send final warning', 'Start offboarding review']);
 });
 
 test('compliance is told after the final warning, then offboarding on day 30', () => {
@@ -80,8 +80,11 @@ test('compliance is told after the final warning, then offboarding on day 30', (
 
 test('a live client who ignores the request is escalated too', () => {
   const c = get('C12');
-  assert.equal(R.describe(c, R.addDays(c.fixStarted, 15)).label, 'Restrict account');
-  assert.equal(R.describe(c, R.addDays(c.fixStarted, 15)).stage, 'Live');
+  const d15 = R.addDays(c.fixStarted, 15);
+  assert.equal(R.describe(c, d15).label, 'Send final warning');
+  send(c, 'final', d15); send(c, 'escalate', d15);
+  assert.equal(R.describe(c, d15).label, 'Restrict account');
+  assert.equal(R.describe(c, d15).stage, 'Live');
 });
 
 test('a second wrong document has to be asked for as well', () => {
@@ -428,4 +431,62 @@ test('every waiting client says when the next step is due', () => {
 test('a sample request shows as the last action', () => {
   assert.deepEqual(R.describe(get('C12')).last, { date: '2026-12-04', text: 'Registration document marked wrong: The document has expired (the bank asked)' });
   assert.equal(R.describe(get('C01')).last.text, 'Sent: Reminder for wrong document');
+});
+
+test('the client is told when the bank says no, without the reason', () => {
+  for (const [outcome, kind, words] of [['without', 'bankUsdOff', /could not approve a USD account/], ['another', 'bankAnother', /another banking partner/], ['stop', 'bankStop', /unable to continue your onboarding/]]) {
+    const c = get('C05');
+    R.bankRefuses(c, outcome, 'Ownership could not be confirmed', 'secret note');
+    const m = draft(c, kind);
+    assert.match(m.body, words);
+    assert.doesNotMatch(m.body, /Ownership|secret/);
+    assert.equal(checkEmail(m), '');
+    assert.match(m.intendedTo, /\.example$/);
+  }
+  const live = get('C09');
+  R.bankRefuses(live, 'without', 'Other', 'x');
+  assert.doesNotMatch(draft(live, 'bankUsdOff').body, /left to go live/);
+});
+
+test('API clients are told to create their own USD account and keys', () => {
+  const c = get('C08');
+  assert.match(draft(c, 'golive').body, /Create your USD virtual account/);
+  assert.match(draft(c, 'golive').body, /Issue your live API keys from your account/);
+  assert.match(draft(get('C05'), 'golive').body, /Receive your USD account details/);
+});
+
+test('round 2 fixes', () => {
+  // Move anyway doesn't accept a copy we haven't checked
+  const a = get('C05');
+  R.setDocument(a, 0, 'Wrong', 'x', 'team');
+  R.setDocument(a, 0, 'Received');
+  R.moveTo(a, 'Going live');
+  assert.deepEqual([a.docs[0].status, a.docs[0].recheck, !!a.fixStarted], ['Received', true, true]);
+  R.finishAll(a, 'Live');
+  assert.deepEqual([a.docs[0].status, a.docs[0].recheck], ['Accepted', false]);
+  // Completing the details moves the client on
+  const b = get('C07');
+  R.editClient(b, { phone: '+1 555 0101', registration: 'SAMPLE-07' });
+  assert.equal(R.stageOf(b), 'Documents');
+  const n = R.newClient({ id: 'C20', name: 'New Co', country: 'India', type: 'LLC', owner: 'Farhan', contact: 'A', email: 'a@new.example', phone: '1', website: 'w', registration: 'r' });
+  assert.equal(R.stageOf(n), 'Documents');
+  // Prohibited activity never moves into review by itself
+  const p = get('C06');
+  R.editClient(p, { activity: 'prohibited' });
+  p.docs.forEach((d, i) => R.setDocument(p, i, 'Received'));
+  R.setTick(p, 'terms', true, 'Terms accepted');
+  assert.equal(R.stageOf(p), 'Documents');
+  assert.equal(R.describe(p).label, 'Start compliance review');
+  // No restriction before a final warning
+  const r = get('C02');
+  assert.equal(R.describe(r, R.addDays(r.fixStarted, 16)).label, 'Send final warning');
+  send(r, 'final', R.addDays(r.fixStarted, 16));
+  assert.equal(R.describe(r, R.addDays(r.fixStarted, 16)).label, 'Tell compliance');
+  send(r, 'escalate', R.addDays(r.fixStarted, 16));
+  assert.equal(R.describe(r, R.addDays(r.fixStarted, 16)).label, 'Restrict account');
+  // A general update while a new copy waits for our check
+  const c = get('C12');
+  R.setDocument(c, 0, 'Received');
+  assert.match(draft(c, 'update').body, /checking it now/);
+  assert.match(draft(get('C08'), 'update').body, /last steps ready/);
 });
